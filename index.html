@@ -76,7 +76,7 @@
       try { window.dispatchEvent(new Event('qasir-auth-expired')); } catch (e) {}
     };
 
-    const runGoogleScriptRaw = (functionName, ...args) => {
+    const runGoogleScriptDirect = (functionName, ...args) => {
       // Dijalankan DARI DALAM Google Apps Script (dibuka lewat script.google.com) —
       // tetap pakai google.script.run seperti sebelumnya, tidak ada yang berubah
       // dari cara kerja aplikasi selama ini.
@@ -121,6 +121,44 @@
           }
           return result;
         });
+    };
+
+    // PEMBATAS PEMBACAAN: saat aplikasi dibuka ada belasan permintaan baca (get...) sekaligus; di
+    // Google Apps Script itu membuat sebagian lambat/ditolak. Di sini pembacaan dibatasi maksimal
+    // 3 serentak, sisanya antre di perangkat. Permintaan SIMPAN/ubah data (bukan get...) TIDAK
+    // dibatasi, jadi menyimpan transaksi tidak pernah menunggu antrean baca. Slot dilepas otomatis
+    // setelah 25 detik walau permintaan menggantung, supaya antrean baca tidak pernah macet.
+    const READ_MAX_CONCURRENT = 3;
+    const READ_SLOT_MAX_HOLD_MS = 25000;
+    let readInFlight = 0;
+    const readWaiters = [];
+    function acquireReadSlot() {
+      return new Promise((resolve) => {
+        const go = () => {
+          readInFlight++;
+          let done = false;
+          let timer = null;
+          const release = () => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            readInFlight--;
+            const next = readWaiters.shift();
+            if (next) next();
+          };
+          timer = setTimeout(release, READ_SLOT_MAX_HOLD_MS);
+          resolve(release);
+        };
+        if (readInFlight < READ_MAX_CONCURRENT) go(); else readWaiters.push(go);
+      });
+    }
+    const runGoogleScriptRaw = (functionName, ...args) => {
+      if (!/^get[A-Z]/.test(String(functionName))) return runGoogleScriptDirect(functionName, ...args);
+      return acquireReadSlot().then((release) => {
+        let p;
+        try { p = runGoogleScriptDirect(functionName, ...args); } catch (e) { release(); throw e; }
+        return Promise.resolve(p).then((r) => { release(); return r; }, (e) => { release(); throw e; });
+      });
     };
 
     // ==========================================
