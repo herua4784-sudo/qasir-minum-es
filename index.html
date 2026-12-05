@@ -333,6 +333,21 @@
     }
 
     const MAX_SYNC_ATTEMPTS = 5;
+    // Batas tunggu satu permintaan saat sinkron. Tanpa batas ini, permintaan yang "menggantung"
+    // menahan seluruh antrian sampai aplikasi dimuat ulang. Kalau habis, dianggap putus koneksi
+    // (diulang otomatis; aman karena tiap permintaan punya kunci anti-ganda di server).
+    const SYNC_REQUEST_TIMEOUT_MS = 30000;
+    const SYNC_ITEM_GAP_MS = 300; // jeda antar item supaya tidak menumpuk di server
+    function runSyncRequest() {
+      const args = arguments;
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Waktu habis, server belum menjawab')), SYNC_REQUEST_TIMEOUT_MS);
+        runGoogleScriptRaw.apply(null, args).then(
+          (r) => { clearTimeout(timer); resolve(r); },
+          (e) => { clearTimeout(timer); reject(e); }
+        );
+      });
+    }
     let isSyncingOfflineQueue = false;
     window.__lastSyncError = '';
 
@@ -358,7 +373,7 @@
           }
           let trxId = item.savedTrxId;
           if (!(item.functionName === 'saveTransaction' && trxId)) {
-            const res = await runGoogleScriptRaw(item.functionName, ...item.args);
+            const res = await runSyncRequest(item.functionName, ...item.args);
             // Uang Makan yang ternyata sudah tercatat di server = tujuan tercapai, bukan kegagalan.
             if (!(res && res.success) && !(item.functionName === 'addUangMakan' && res && res.alreadyExists)) {
               const rejected = new Error((res && res.message) || 'Ditolak server');
@@ -375,7 +390,7 @@
             try {
               // Kunci potong stok diturunkan dari kunci transaksi (BUKAN dari ID transaksi,
               // yang tidak unik), jadi kalau diulang tidak memotong stok dua kali.
-              await runGoogleScriptRaw('deductStockForSale', item.args[4], trxId, item.args[8], 'D-' + item.args[9]);
+              await runSyncRequest('deductStockForSale', item.args[4], trxId, item.args[8], 'D-' + item.args[9]);
             } catch (deductErr) {
               // Sama seperti alur online: gagal potong stok karena server (misal resep
               // bermasalah) hanya dicatat, tidak menggagalkan transaksinya. Kalau
@@ -389,6 +404,7 @@
           if (item.functionName === 'saveTransaction') markReadsDirty('deductStockForSale');
           window.__lastSyncError = '';
           console.log('[Sinkron] Berhasil mengirim ' + item.functionName + ' (ID lokal: ' + item.id + ')');
+          await new Promise((r) => setTimeout(r, SYNC_ITEM_GAP_MS));
         } catch (err) {
           const msg = item.functionName + ': ' + (err && err.message ? err.message : String(err));
           window.__lastSyncError = msg;
@@ -457,9 +473,10 @@
 
     if (typeof window !== 'undefined') {
       window.addEventListener('online', () => { trySyncOfflineQueue(); });
-      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') trySyncOfflineQueue(); });
+      // Jeda acak kecil supaya beberapa perangkat yang dibuka bersamaan tidak menembak server di detik yang sama.
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(trySyncOfflineQueue, Math.random() * 1500); });
       setInterval(trySyncOfflineQueue, 30000); // jaga-jaga, coba lagi tiap 30 detik
-      setTimeout(trySyncOfflineQueue, 3000); // coba sekali di awal, siapa tahu ada antrian dari sesi sebelumnya
+      setTimeout(trySyncOfflineQueue, 3000 + Math.random() * 3000); // coba sekali di awal (3-6 dtk), siapa tahu ada antrian dari sesi sebelumnya
     }
 
     // Cari data satu bahan baku di simpanan lokal (hasil getIngredients terakhir cabang itu).
