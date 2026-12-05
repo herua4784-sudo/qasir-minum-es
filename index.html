@@ -375,16 +375,30 @@
     // menahan seluruh antrian sampai aplikasi dimuat ulang. Kalau habis, dianggap putus koneksi
     // (diulang otomatis; aman karena tiap permintaan punya kunci anti-ganda di server).
     const SYNC_REQUEST_TIMEOUT_MS = 30000;
-    const SYNC_ITEM_GAP_MS = 300; // jeda antar item supaya tidak menumpuk di server
-    function runSyncRequest() {
-      const args = arguments;
+    const SYNC_ITEM_GAP_MS = 100; // jeda antar kiriman supaya tidak menumpuk di server
+    function runSyncRequestMs(ms, ...args) {
       return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error('Waktu habis, server belum menjawab')), SYNC_REQUEST_TIMEOUT_MS);
+        const timer = setTimeout(() => reject(new Error('Waktu habis, server belum menjawab')), ms);
         runGoogleScriptRaw.apply(null, args).then(
           (r) => { clearTimeout(timer); resolve(r); },
           (e) => { clearTimeout(timer); reject(e); }
         );
       });
+    }
+    function runSyncRequest(...args) { return runSyncRequestMs(SYNC_REQUEST_TIMEOUT_MS, ...args); }
+
+    // KIRIM SEKALIGUS: beberapa catatan antrian dikirim dalam SATU permintaan (processQueueBatch di
+    // Kode.gs), penjualan sekalian potong stok. Kalau server belum punya fungsi itu (Kode.gs belum
+    // di-deploy) atau menolaknya, otomatis kembali ke kirim satu-satu seperti sebelumnya.
+    const SYNC_BATCH_SIZE = 5;
+    const SYNC_BATCH_TIMEOUT_MS = 75000;
+    const SYNC_BATCH_FNS = ['saveTransaction', 'recordAttendance', 'recordStockMovement', 'produceBatch', 'openOutlet', 'closeOutlet', 'addUangMakan', 'addDrawerExpense'];
+    let syncBatchOffUntil = 0;
+    function isBatchableItem(item) {
+      if (item.failed) return false;
+      if (SYNC_BATCH_FNS.indexOf(item.functionName) === -1) return false;
+      if (item.functionName === 'saveTransaction' && item.savedTrxId) return false; // tinggal potong stok: jalur satu-satu
+      return true;
     }
     let isSyncingOfflineQueue = false;
     window.__lastSyncError = '';
@@ -396,73 +410,173 @@
     // - Transaksi yang sudah berhasil tersimpan di server dicatat (savedTrxId) supaya
     //   TIDAK PERNAH terkirim dua kali, walau pengurangan stoknya perlu diulang.
     // Hasil: 'ok' (selesai/dilewati), 'conn' (putus koneksi, perlu dicoba lagi lebih cepat), 'auth' (sesi habis).
+    // Penanganan satu item (jalur satu-satu). Hasil: 'next' | 'auth' | 'conn'.
+    async function syncOneItem(item) {
+      try {
+        // Item dari versi lama (belum punya kunci): beri kunci SEKARANG dan simpan
+        // sebelum dikirim, supaya percobaan ulang sesudahnya sudah terlindungi.
+        const keyedArgs = withRequestId(item.functionName, item.args);
+        if (keyedArgs !== item.args) {
+          item.args = keyedArgs;
+          await queueUpdateWrite(item);
+        }
+        let trxId = item.savedTrxId;
+        if (!(item.functionName === 'saveTransaction' && trxId)) {
+          const res = await runSyncRequest(item.functionName, ...item.args);
+          // Uang Makan yang ternyata sudah tercatat di server = tujuan tercapai, bukan kegagalan.
+          if (!(res && res.success) && !(item.functionName === 'addUangMakan' && res && res.alreadyExists)) {
+            const rejected = new Error((res && res.message) || 'Ditolak server');
+            rejected.serverError = true;
+            throw rejected;
+          }
+          trxId = res.trxId;
+          if (item.functionName === 'saveTransaction') {
+            item.savedTrxId = trxId;
+            await queueUpdateWrite(item);
+          }
+        }
+        if (item.functionName === 'saveTransaction') {
+          try {
+            // Kunci potong stok diturunkan dari kunci transaksi (BUKAN dari ID transaksi,
+            // yang tidak unik), jadi kalau diulang tidak memotong stok dua kali.
+            await runSyncRequest('deductStockForSale', item.args[4], trxId, item.args[8], 'D-' + item.args[9]);
+          } catch (deductErr) {
+            // Sama seperti alur online: gagal potong stok karena server (misal resep
+            // bermasalah) hanya dicatat, tidak menggagalkan transaksinya. Kalau
+            // karena koneksi, lempar lagi supaya diulang nanti.
+            if (!(deductErr && deductErr.serverError) || deductErr.authError) throw deductErr;
+            console.warn('[Sinkron] Potong stok gagal di server:', deductErr);
+          }
+        }
+        await queueRemoveWrite(item.id);
+        markReadsDirty(item.functionName);
+        if (item.functionName === 'saveTransaction') markReadsDirty('deductStockForSale');
+        window.__lastSyncError = '';
+        console.log('[Sinkron] Berhasil mengirim ' + item.functionName + ' (ID lokal: ' + item.id + ')');
+        await new Promise((r) => setTimeout(r, SYNC_ITEM_GAP_MS));
+        return 'next';
+      } catch (err) {
+        const msg = item.functionName + ': ' + (err && err.message ? err.message : String(err));
+        window.__lastSyncError = msg;
+        console.warn('[Sinkron] Gagal:', msg);
+        if (err && err.authError) {
+          // Sesi login habis: data TETAP di antrian (tidak dihitung gagal), dikirim setelah login ulang saat online.
+          window.__lastSyncError = 'Sesi login berakhir. Login ulang saat online agar data terkirim.';
+          return 'auth';
+        }
+        if (err && err.serverError) {
+          item.attempts = (item.attempts || 0) + 1;
+          item.lastError = msg;
+          if (item.attempts >= MAX_SYNC_ATTEMPTS) item.failed = true;
+          await queueUpdateWrite(item);
+          return 'next';
+        }
+        return 'conn'; // "Failed to fetch" dsb: bukan salah data, coba lagi sebentar lagi
+      }
+    }
+
+    // Kirim satu kelompok item dalam satu permintaan. Hasil: 'next' | 'auth' | 'conn' | 'fallback'.
+    async function syncBatchGroup(group) {
+      for (const it of group) {
+        const keyed = withRequestId(it.functionName, it.args);
+        if (keyed !== it.args) { it.args = keyed; await queueUpdateWrite(it); }
+      }
+      const entries = group.map((it) => {
+        const e = { id: it.id, fn: it.functionName, args: it.args };
+        if (it.functionName === 'saveTransaction') e.deduct = { items: it.args[4], branchId: it.args[8], requestId: 'D-' + it.args[9] };
+        return e;
+      });
+      let resp;
+      try {
+        resp = await runSyncRequestMs(SYNC_BATCH_TIMEOUT_MS, 'processQueueBatch', entries);
+      } catch (err) {
+        const msg = 'kirim sekaligus: ' + (err && err.message ? err.message : String(err));
+        if (err && err.authError) { window.__lastSyncError = 'Sesi login berakhir. Login ulang saat online agar data terkirim.'; return 'auth'; }
+        if (err && err.serverError) {
+          // Server menolak/tidak punya fungsinya: pakai jalur satu-satu. Kalau karena belum ada fungsinya, jangan coba lagi 10 menit.
+          if (/tidak ditemukan|tidak diizinkan/i.test(String(err.message || ''))) syncBatchOffUntil = Date.now() + 10 * 60 * 1000;
+          console.warn('[Sinkron] ' + msg + ' (beralih ke kirim satu-satu)');
+          return 'fallback';
+        }
+        window.__lastSyncError = msg;
+        console.warn('[Sinkron] Gagal:', msg);
+        return 'conn';
+      }
+      if (!resp || !resp.success || !Array.isArray(resp.results)) return 'fallback';
+      const byId = {};
+      resp.results.forEach((r) => { if (r && r.id !== undefined) byId[r.id] = r; });
+      for (const item of group) {
+        const r = byId[item.id];
+        if (!r || r.skipped) continue; // belum diproses server: tetap di antrian, dikirim lagi nanti
+        if (r.auth) { window.__lastSyncError = 'Sesi login berakhir. Login ulang saat online agar data terkirim.'; return 'auth'; }
+        const res = r.result;
+        let rejectedMsg = '';
+        if (!r.ok) rejectedMsg = r.message || 'Ditolak server';
+        else if (!(res && res.success) && !(item.functionName === 'addUangMakan' && res && res.alreadyExists)) rejectedMsg = (res && res.message) || 'Ditolak server';
+        if (rejectedMsg) {
+          const msg = item.functionName + ': ' + rejectedMsg;
+          window.__lastSyncError = msg;
+          console.warn('[Sinkron] Gagal:', msg);
+          item.attempts = (item.attempts || 0) + 1;
+          item.lastError = msg;
+          if (item.attempts >= MAX_SYNC_ATTEMPTS) item.failed = true;
+          await queueUpdateWrite(item);
+          continue;
+        }
+        if (item.functionName === 'saveTransaction') {
+          item.savedTrxId = res.trxId;
+          if (r.deduct === 'fail') {
+            // Transaksi sudah tersimpan; potong stok akan diulang lewat jalur satu-satu (kunci yang sama, aman).
+            item.deductTries = (item.deductTries || 0) + 1;
+            if (item.deductTries < MAX_SYNC_ATTEMPTS) { await queueUpdateWrite(item); continue; }
+            console.warn('[Sinkron] Potong stok gagal berulang, dilewati untuk transaksi ' + res.trxId);
+          }
+        }
+        await queueRemoveWrite(item.id);
+        markReadsDirty(item.functionName);
+        if (item.functionName === 'saveTransaction') markReadsDirty('deductStockForSale');
+        window.__lastSyncError = '';
+        console.log('[Sinkron] Berhasil mengirim ' + item.functionName + ' (ID lokal: ' + item.id + ')');
+      }
+      await new Promise((r2) => setTimeout(r2, SYNC_ITEM_GAP_MS));
+      return 'next';
+    }
+
+    // Satu putaran pengiriman seluruh antrian. Aturan penting:
+    // - Item yang DITOLAK server tidak boleh menahan item lain (dilewati, dihitung
+    //   percobaannya; setelah beberapa kali gagal ditandai "gagal" untuk dicek manual).
+    // - Kalau masalahnya KONEKSI (putus lagi), berhenti dan coba lagi nanti.
+    // - Transaksi yang sudah berhasil tersimpan di server dicatat (savedTrxId) supaya
+    //   TIDAK PERNAH terkirim dua kali, walau pengurangan stoknya perlu diulang.
+    // - Urutan antrian dijaga (mis. Tutup Outlet tetap menyusul penjualannya).
+    // Hasil: 'ok' (selesai/dilewati), 'conn' (putus koneksi, perlu dicoba lagi lebih cepat), 'auth' (sesi habis).
     async function runSyncPass() {
       let outcome = 'ok';
       const pending = await queueGetAllWrites();
-      for (const item of pending) {
-        if (item.failed) continue;
-        try {
-          // Item dari versi lama (belum punya kunci): beri kunci SEKARANG dan simpan
-          // sebelum dikirim, supaya percobaan ulang sesudahnya sudah terlindungi.
-          const keyedArgs = withRequestId(item.functionName, item.args);
-          if (keyedArgs !== item.args) {
-            item.args = keyedArgs;
-            await queueUpdateWrite(item);
+      let useBatch = Date.now() >= syncBatchOffUntil;
+      let i = 0;
+      while (i < pending.length) {
+        const item = pending[i];
+        if (item.failed) { i++; continue; }
+        if (useBatch && isBatchableItem(item)) {
+          const group = [];
+          let j = i;
+          while (j < pending.length && group.length < SYNC_BATCH_SIZE) {
+            const it = pending[j];
+            if (it.failed) { j++; continue; }
+            if (!isBatchableItem(it)) break;
+            group.push(it);
+            j++;
           }
-          let trxId = item.savedTrxId;
-          if (!(item.functionName === 'saveTransaction' && trxId)) {
-            const res = await runSyncRequest(item.functionName, ...item.args);
-            // Uang Makan yang ternyata sudah tercatat di server = tujuan tercapai, bukan kegagalan.
-            if (!(res && res.success) && !(item.functionName === 'addUangMakan' && res && res.alreadyExists)) {
-              const rejected = new Error((res && res.message) || 'Ditolak server');
-              rejected.serverError = true;
-              throw rejected;
-            }
-            trxId = res.trxId;
-            if (item.functionName === 'saveTransaction') {
-              item.savedTrxId = trxId;
-              await queueUpdateWrite(item);
-            }
-          }
-          if (item.functionName === 'saveTransaction') {
-            try {
-              // Kunci potong stok diturunkan dari kunci transaksi (BUKAN dari ID transaksi,
-              // yang tidak unik), jadi kalau diulang tidak memotong stok dua kali.
-              await runSyncRequest('deductStockForSale', item.args[4], trxId, item.args[8], 'D-' + item.args[9]);
-            } catch (deductErr) {
-              // Sama seperti alur online: gagal potong stok karena server (misal resep
-              // bermasalah) hanya dicatat, tidak menggagalkan transaksinya. Kalau
-              // karena koneksi, lempar lagi supaya diulang nanti.
-              if (!(deductErr && deductErr.serverError) || deductErr.authError) throw deductErr;
-              console.warn('[Sinkron] Potong stok gagal di server:', deductErr);
-            }
-          }
-          await queueRemoveWrite(item.id);
-          markReadsDirty(item.functionName);
-          if (item.functionName === 'saveTransaction') markReadsDirty('deductStockForSale');
-          window.__lastSyncError = '';
-          console.log('[Sinkron] Berhasil mengirim ' + item.functionName + ' (ID lokal: ' + item.id + ')');
-          await new Promise((r) => setTimeout(r, SYNC_ITEM_GAP_MS));
-        } catch (err) {
-          const msg = item.functionName + ': ' + (err && err.message ? err.message : String(err));
-          window.__lastSyncError = msg;
-          console.warn('[Sinkron] Gagal:', msg);
-          if (err && err.authError) {
-            // Sesi login habis: data TETAP di antrian (tidak dihitung gagal), dikirim setelah login ulang saat online.
-            window.__lastSyncError = 'Sesi login berakhir. Login ulang saat online agar data terkirim.';
-            outcome = 'auth';
-            break;
-          }
-          if (err && err.serverError) {
-            item.attempts = (item.attempts || 0) + 1;
-            item.lastError = msg;
-            if (item.attempts >= MAX_SYNC_ATTEMPTS) item.failed = true;
-            await queueUpdateWrite(item);
-            continue;
-          }
-          outcome = 'conn'; // "Failed to fetch" dsb: bukan salah data, coba lagi sebentar lagi
-          break;
+          const r = await syncBatchGroup(group);
+          if (r === 'auth' || r === 'conn') { outcome = r; break; }
+          if (r === 'fallback') { useBatch = false; continue; } // ulangi dari item yang sama, kini satu-satu
+          i = j;
+          continue;
         }
+        const r1 = await syncOneItem(item);
+        if (r1 === 'auth' || r1 === 'conn') { outcome = r1; break; }
+        i++;
       }
       return outcome;
     }
@@ -819,6 +933,7 @@
           const queuedArgs = functionName === 'saveTransaction' ? keyedArgs.concat([optimistic.trxId, optimistic.date]) : (functionName === 'produceBatch' ? keyedArgs.concat([optimistic.date]) : (CLIENT_TIME_FNS.indexOf(functionName) !== -1 ? keyedArgs.concat([optimistic.clientTime]) : keyedArgs));
           return queueAddWrite({ functionName, args: queuedArgs, optimistic, createdAt: Date.now() }).then(() => {
             noteSale();
+            setTimeout(() => { trySyncOfflineQueue(); }, 2000); // jangan menunggu jadwal 30 detik
             console.warn('[Offline] ' + functionName + ' disimpan ke antrian lokal, akan otomatis dikirim begitu online.');
             return Object.assign({}, optimistic, { offlineQueued: true });
           });
