@@ -342,7 +342,9 @@
     // - Kalau masalahnya KONEKSI (putus lagi), berhenti dan coba lagi nanti.
     // - Transaksi yang sudah berhasil tersimpan di server dicatat (savedTrxId) supaya
     //   TIDAK PERNAH terkirim dua kali, walau pengurangan stoknya perlu diulang.
+    // Hasil: 'ok' (selesai/dilewati), 'conn' (putus koneksi, perlu dicoba lagi lebih cepat), 'auth' (sesi habis).
     async function runSyncPass() {
+      let outcome = 'ok';
       const pending = await queueGetAllWrites();
       for (const item of pending) {
         if (item.failed) continue;
@@ -394,6 +396,7 @@
           if (err && err.authError) {
             // Sesi login habis: data TETAP di antrian (tidak dihitung gagal), dikirim setelah login ulang saat online.
             window.__lastSyncError = 'Sesi login berakhir. Login ulang saat online agar data terkirim.';
+            outcome = 'auth';
             break;
           }
           if (err && err.serverError) {
@@ -403,9 +406,24 @@
             await queueUpdateWrite(item);
             continue;
           }
+          outcome = 'conn'; // "Failed to fetch" dsb: bukan salah data, coba lagi sebentar lagi
           break;
         }
       }
+      return outcome;
+    }
+
+    // Percobaan ulang lebih cepat setelah gagal KONEKSI (bukan ditolak server): 8 dtk, 15 dtk, lalu
+    // kembali ke ritme 30 dtk. Tidak menambah hitungan "gagal" dan tidak mengubah data antrian.
+    const SYNC_RETRY_DELAYS = [8000, 15000];
+    let syncConnFails = 0;
+    let syncRetryTimer = null;
+    function scheduleQuickSyncRetry() {
+      if (syncRetryTimer) return;
+      if (syncConnFails >= SYNC_RETRY_DELAYS.length) return; // sisanya diurus interval 30 detik
+      const delay = SYNC_RETRY_DELAYS[syncConnFails];
+      syncConnFails++;
+      syncRetryTimer = setTimeout(() => { syncRetryTimer = null; trySyncOfflineQueue(); }, delay);
     }
 
     // Dipanggil otomatis (event 'online', interval, dan saat aplikasi dibuka) maupun
@@ -415,22 +433,26 @@
     async function trySyncOfflineQueue() {
       if (isSyncingOfflineQueue) return;
       isSyncingOfflineQueue = true;
+      let passOutcome = 'ok';
       try {
         // Kunci lintas tab/aplikasi: kalau tab browser DAN aplikasi terpasang sama-sama
         // terbuka, cuma satu yang boleh mengirim pada satu waktu (mencegah data ganda).
         if (typeof navigator !== 'undefined' && navigator.locks && navigator.locks.request) {
           await navigator.locks.request('qasir-offline-sync', { ifAvailable: true }, async (lock) => {
             if (!lock) return;
-            await runSyncPass();
+            passOutcome = await runSyncPass();
           });
         } else {
-          await runSyncPass();
+          passOutcome = await runSyncPass();
         }
       } catch (e) {
         window.__lastSyncError = String(e && e.message ? e.message : e);
+        passOutcome = 'conn';
       } finally {
         isSyncingOfflineQueue = false;
       }
+      if (passOutcome === 'conn') scheduleQuickSyncRetry();
+      else syncConnFails = 0;
     }
 
     if (typeof window !== 'undefined') {
