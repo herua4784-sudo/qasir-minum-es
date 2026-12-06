@@ -9889,9 +9889,9 @@
         }).catch(() => {});
       }, []);
 
-      const load = () => {
+      const load = (fresh) => {
         setLoading(true); setErr('');
-        runGoogleScript('getBepData', bid, 4).then(res => {
+        runGoogleScript('getBepData', bid, 3, fresh === true).then(res => {
           if (!res || res.success === false) { setErr((res && res.message) || 'Gagal memuat data.'); setLoading(false); return; }
           setData(res);
           const s = res.settings || {};
@@ -9981,7 +9981,7 @@
                 <select value={bid} onChange={e => setBid(e.target.value)} style={{ ...inp, width: 'auto' }}>
                   {branchList.map(b => <option key={b.ID} value={b.ID}>{b.Name}</option>)}
                 </select>
-                <button onClick={load} disabled={loading} style={{ border: '1px solid #cbd5e1', borderRadius: 10, padding: '8px 12px', fontSize: 13, fontWeight: 600, background: '#fff' }}><i className="fa-solid fa-rotate mr-1"></i>Muat Ulang</button>
+                <button onClick={() => load(true)} disabled={loading} style={{ border: '1px solid #cbd5e1', borderRadius: 10, padding: '8px 12px', fontSize: 13, fontWeight: 600, background: '#fff' }}><i className="fa-solid fa-rotate mr-1"></i>Muat Ulang</button>
               </div>
             </div>
 
