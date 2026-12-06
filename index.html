@@ -10313,6 +10313,78 @@
       return { groups: out, total: n, popLimit, avgMargin };
     }
 
+    // Diagram 4 kotak: sumbu datar = jumlah terjual, sumbu tegak = laba per gelas. Garis tengah = patokan outlet.
+    // Tiap sisi garis tengah diberi lebar sama (skala bertahap) supaya keempat kotak selalu terbaca jelas.
+    function MenuQuadrantChart({ cls, defs, rp }) {
+      const W = 560, H = 400, L = 46, R = 12, T = 12, B = 36, PAD = 14;
+      const pw = W - L - R, ph = H - T - B;
+      const all = [];
+      defs.forEach(d => cls.groups[d.key].forEach(r => all.push({ ...r, d })));
+      if (all.length === 0) return null;
+      const maxQty = Math.max(...all.map(r => r.qty), cls.popLimit + 1);
+      const loY = Math.min(...all.map(r => r.margin), cls.avgMargin - 1);
+      const hiY = Math.max(...all.map(r => r.margin), cls.avgMargin + 1);
+      const maxProfit = Math.max(...all.map(r => r.profit), 1);
+      const half = (v, lo, mid, hi, size, pad) => {
+        const h = size / 2;
+        const t = v <= mid ? (v - lo) / ((mid - lo) || 1) * h : h + (v - mid) / ((hi - mid) || 1) * h;
+        return Math.max(pad, Math.min(size - pad, t));
+      };
+      const X = (v) => L + half(v, 0, cls.popLimit, maxQty, pw, PAD);
+      const Y = (v) => T + ph - half(v, loY, cls.avgMargin, hiY, ph, 30); // sisakan pita untuk judul kotak di atas/bawah
+      const midX = L + pw / 2, midY = T + ph / 2;
+      // Penempatan label sederhana: coba kanan, kiri, atas, bawah titik; lewati bila bertabrakan.
+      const boxes = [
+        { x: L, y: T, w: 100, h: 18 }, { x: L + pw - 100, y: T, w: 100, h: 18 },
+        { x: L, y: T + ph - 18, w: 100, h: 18 }, { x: L + pw - 100, y: T + ph - 18, w: 100, h: 18 }
+      ]; // judul 4 kotak: label titik tidak boleh menimpanya
+      const hit = (b) => boxes.some(o => b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y);
+      const pts = all.map(r => ({ ...r, cx: X(r.qty), cy: Y(r.margin), rad: 5 + 9 * Math.sqrt(r.profit / maxProfit) }))
+        .sort((a, b) => b.profit - a.profit);
+      pts.forEach(p => {
+        const text = p.name.length > 16 ? p.name.slice(0, 15) + '…' : p.name;
+        const w = text.length * 5.8, h = 12;
+        const cands = [
+          { x: p.cx + p.rad + 3, y: p.cy - h / 2, anchor: 'start', tx: p.cx + p.rad + 3 },
+          { x: p.cx - p.rad - 3 - w, y: p.cy - h / 2, anchor: 'end', tx: p.cx - p.rad - 3 },
+          { x: p.cx - w / 2, y: p.cy - p.rad - 3 - h, anchor: 'middle', tx: p.cx },
+          { x: p.cx - w / 2, y: p.cy + p.rad + 3, anchor: 'middle', tx: p.cx }
+        ];
+        const ok = cands.find(c => c.x >= L && c.x + w <= W - R && c.y >= T && c.y + h <= T + ph && !hit({ x: c.x, y: c.y, w, h }));
+        if (ok) { boxes.push({ x: ok.x, y: ok.y, w, h }); p.label = { text, tx: ok.tx, ty: ok.y + h - 2, anchor: ok.anchor }; }
+        boxes.push({ x: p.cx - p.rad, y: p.cy - p.rad, w: p.rad * 2, h: p.rad * 2 });
+      });
+      const q = (key) => defs.find(d => d.key === key);
+      return (
+        <div className="mb-4 rounded-2xl border bg-white p-2 md:p-3">
+          <svg viewBox={'0 0 ' + W + ' ' + H} style={{ width: '100%', height: 'auto', display: 'block' }} role="img" aria-label="Diagram 4 kategori menu">
+            <rect x={midX} y={T} width={pw / 2} height={ph / 2} fill={q('bintang').bg} />
+            <rect x={L} y={T} width={pw / 2} height={ph / 2} fill={q('untungSepi').bg} />
+            <rect x={midX} y={midY} width={pw / 2} height={ph / 2} fill={q('larisTipis').bg} />
+            <rect x={L} y={midY} width={pw / 2} height={ph / 2} fill={q('sepiTipis').bg} />
+            <rect x={L} y={T} width={pw} height={ph} fill="none" stroke="#cbd5e1" />
+            <line x1={midX} y1={T} x2={midX} y2={T + ph} stroke="#94a3b8" strokeDasharray="5 4" />
+            <line x1={L} y1={midY} x2={L + pw} y2={midY} stroke="#94a3b8" strokeDasharray="5 4" />
+            <text x={L + pw - 6} y={T + 15} textAnchor="end" fontSize="11" fontWeight="bold" fill={q('bintang').fg}>Menu Bintang</text>
+            <text x={L + 6} y={T + 15} textAnchor="start" fontSize="11" fontWeight="bold" fill={q('untungSepi').fg}>Untung Tapi Sepi</text>
+            <text x={L + pw - 6} y={T + ph - 8} textAnchor="end" fontSize="11" fontWeight="bold" fill={q('larisTipis').fg}>Laris Tapi Tipis</text>
+            <text x={L + 6} y={T + ph - 8} textAnchor="start" fontSize="11" fontWeight="bold" fill={q('sepiTipis').fg}>Sepi dan Tipis</text>
+            {pts.map(p => (
+              <g key={p.name}>
+                <title>{p.name + ' | ' + p.qty + ' gelas | ' + rp(p.margin) + ' per gelas | total laba ' + rp(p.profit)}</title>
+                <circle cx={p.cx} cy={p.cy} r={p.rad} fill={p.d.fg} fillOpacity="0.55" stroke={p.d.fg} strokeWidth="1.5" />
+                {p.label && <text x={p.label.tx} y={p.label.ty} textAnchor={p.label.anchor} fontSize="10.5" fill="#1f2937" fontWeight="600">{p.label.text}</text>}
+              </g>
+            ))}
+            <text x={L + pw / 2} y={H - 8} textAnchor="middle" fontSize="11" fill="#64748b">Jumlah terjual (makin ke kanan makin laris)</text>
+            <text transform={'translate(13 ' + (T + ph / 2) + ') rotate(-90)'} textAnchor="middle" fontSize="11" fill="#64748b">Laba per gelas (makin ke atas makin tebal)</text>
+            <text x={midX + 4} y={T + ph + 12} fontSize="9.5" fill="#64748b">{'patokan ' + Math.ceil(cls.popLimit) + ' gelas'}</text>
+          </svg>
+          <p className="text-[11px] text-gray-500 px-1 pb-1">Garis putus-putus = patokan outlet ini (terjual {Math.ceil(cls.popLimit)} gelas, laba {rp(cls.avgMargin)} per gelas). Ukuran titik = total laba menu itu. Sentuh atau arahkan ke titik untuk melihat angkanya.</p>
+        </div>
+      );
+    }
+
     function MenuCategoryPanel({ menuByBranch, branchList, branch }) {
       const [sel, setSel] = useState('');
       const [openAll, setOpenAll] = useState({});
@@ -10352,6 +10424,7 @@
                 <b>{nameOf(cur)}</b>: {cls.total} menu terjual. Patokan outlet ini: <b>laris</b> bila terjual minimal {Math.ceil(cls.popLimit)} gelas, <b>laba tebal</b> bila laba kotor minimal {rp(cls.avgMargin)} per gelas (rata-rata outlet). Ukuran Medium dan Jumbo digabung per menu; menu yang tidak terjual di periode ini tidak ikut.
               </p>
               {cls.total < 4 && <p className="text-xs font-bold mb-3" style={{ color: '#b45309' }}>Data masih sedikit. Pilih periode lebih panjang (misalnya Bulan Ini) agar pengelompokan lebih bermakna.</p>}
+              <MenuQuadrantChart cls={cls} defs={defs} rp={rp} />
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {defs.map(d => {
                   const rows = cls.groups[d.key];
