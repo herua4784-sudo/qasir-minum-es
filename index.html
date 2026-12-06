@@ -3226,7 +3226,7 @@
         }
       };
 
-      const laporanTabs = ['keuangan', 'penjualan', 'tutup-outlet'];
+      const laporanTabs = ['keuangan', 'penjualan', 'tutup-outlet', 'bep'];
       const produkTabs = ['produk-katalog', 'produk-resep', 'kategori'];
       const inventoryTabs = ['inventory-ringkasan', 'inventory-barang-masuk', 'inventory-catat', 'inventory-produksi', 'inventory-riwayat', 'inventory-laporan'];
       const pegawaiTabs = ['pegawai', 'absensi'];
@@ -3288,6 +3288,7 @@
                       <MenuBtn icon="fa-file-invoice-dollar" label="Laporan Keuangan" active={activeTab === 'keuangan'} onClick={() => goTo('keuangan')} dark small />
                       <MenuBtn icon="fa-ranking-star" label="Ringkasan Penjualan" active={activeTab === 'penjualan'} onClick={() => goTo('penjualan')} dark small />
                       <MenuBtn icon="fa-store" label="Riwayat Tutup Outlet" active={activeTab === 'tutup-outlet'} onClick={() => goTo('tutup-outlet')} dark small />
+                      {user.role === 'Owner' && <MenuBtn icon="fa-scale-balanced" label="Analisis BEP" active={activeTab === 'bep'} onClick={() => goTo('bep')} dark small />}
                     </div>
                   )}
                 </div>
@@ -3381,6 +3382,7 @@
               {keepAlive('penjualan', <ReportView branch={branch} allowBranchFilter={true} detailOnly={true} />)}
               {keepAlive('tutup-outlet', <ClosingsHistoryView branch={branch} canDelete={true} editor={user && (user.name || user.username)} />)}
               {keepAlive('keuangan', <FinancialReportView branch={branch} allowBranchFilter={true} />)}
+              {user.role === 'Owner' && keepAlive('bep', <BepView branch={branch} userName={user && (user.name || user.username)} />)}
               {keepAlive('kategori', <CategoryManagerView />)}
               {keepAlive('produk-katalog', <ProductManagerView branch={branch} />)}
               {keepAlive('produk-resep', <BahanBakuResepView branch={branch} />)}
@@ -9856,6 +9858,246 @@
     // pembukuan keuangan penuh — cuma dua laporan ini yang bisa dihitung akurat
     // dari data penjualan, resep, dan gaji yang sudah ada.
     // ==========================================
+    // ANALISIS BEP (khusus Owner). Data mentah dari server (getBepData, hanya Owner); hitungan dilakukan di layar
+    // supaya asumsi (biaya tetap/variabel, modal, hari buka) bisa diubah dan hasilnya langsung terlihat.
+    function BepView({ branch, userName }) {
+      const MONTHS_ID = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+      const fmtRp = (n) => 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
+      const fmtN = (n) => Math.round(Number(n) || 0).toLocaleString('id-ID');
+      const numOnly = (v) => String(v || '').replace(/\D/g, '');
+      const dotted = (v) => { const d = numOnly(v).replace(/^0+(?=\d)/, ''); return d.replace(/\B(?=(\d{3})+(?!\d))/g, '.'); };
+      const DEFAULT_FIXED = { 'Sewa': true, 'Listrik': true, 'Air': true, 'Internet': true };
+      const [branchList, setBranchList] = useState([]);
+      const [bid, setBid] = useState(branch && branch.ID ? branch.ID : 'BR001');
+      const [data, setData] = useState(null);
+      const [loading, setLoading] = useState(true);
+      const [err, setErr] = useState('');
+      const [basis, setBasis] = useState('avg'); // 'avg' = rata-rata bulan lalu, 'cur' = bulan berjalan
+      const [modalAwal, setModalAwal] = useState('');
+      const [modalKembali, setModalKembali] = useState('');
+      const [hariBuka, setHariBuka] = useState('');
+      const [manualFixed, setManualFixed] = useState([]);
+      const [fixedCats, setFixedCats] = useState({});
+      const [saving, setSaving] = useState(false);
+      const [dirty, setDirty] = useState(false);
+
+      useEffect(() => {
+        runGoogleScript('getBranches').then(list => {
+          const arr = list || [];
+          setBranchList(arr);
+          setBid(prev => (arr.some(b => b.ID === prev) || !arr.length) ? prev : arr[0].ID);
+        }).catch(() => {});
+      }, []);
+
+      const load = () => {
+        setLoading(true); setErr('');
+        runGoogleScript('getBepData', bid, 4).then(res => {
+          if (!res || res.success === false) { setErr((res && res.message) || 'Gagal memuat data.'); setLoading(false); return; }
+          setData(res);
+          const s = res.settings || {};
+          setModalAwal(s.modalAwal ? dotted(s.modalAwal) : '');
+          setModalKembali(s.modalKembali ? dotted(s.modalKembali) : '');
+          setHariBuka(s.hariBuka ? String(s.hariBuka) : '');
+          setManualFixed((s.manualFixed || []).map(x => ({ name: x.name, amount: dotted(x.amount) })));
+          setFixedCats(s.fixedCats && Object.keys(s.fixedCats).length ? s.fixedCats : DEFAULT_FIXED);
+          setDirty(false);
+          setLoading(false);
+        }).catch(e => { setErr((e && e.message) || 'Gagal memuat data.'); setLoading(false); });
+      };
+      useEffect(() => { load(); }, [bid]);
+
+      const save = async () => {
+        setSaving(true);
+        try {
+          const payload = {
+            modalAwal: Number(numOnly(modalAwal)) || 0,
+            modalKembali: Number(numOnly(modalKembali)) || 0,
+            hariBuka: Number(hariBuka) || 0,
+            manualFixed: manualFixed.map(x => ({ name: x.name, amount: Number(numOnly(x.amount)) || 0 })),
+            fixedCats
+          };
+          const res = await runGoogleScript('saveBepSettings', bid, payload, userName || 'Owner');
+          if (res && res.success) { setDirty(false); notify.alert('Pengaturan BEP tersimpan.', 'Tersimpan', 'success'); }
+          else notify.alert('Gagal: ' + ((res && res.message) || 'tidak diketahui'), 'Penyimpanan Gagal', 'error');
+        } catch (e) { notify.alert('Gagal menyimpan: ' + (e && e.message ? e.message : e), 'Penyimpanan Gagal', 'error'); }
+        setSaving(false);
+      };
+
+      // ---- Perhitungan ----
+      const calc = React.useMemo(() => {
+        if (!data || !data.months || !data.months.length) return null;
+        const cur = data.months[0];
+        const past = data.months.slice(1).filter(m => m.qty > 0);
+        let used;
+        if (basis === 'cur' || !past.length) used = [cur]; else used = past;
+        const n = used.length;
+        const avg = (f) => used.reduce((a, m) => a + f(m), 0) / n;
+        const qty = avg(m => m.qty);
+        const pendapatan = avg(m => m.pendapatan);
+        if (!(qty > 0)) return { empty: true, usedLabel: '' };
+        const gaji = avg(m => m.gaji);
+        const hpp = avg(m => m.hpp);
+        const terbuang = avg(m => m.terbuang);
+        const cats = {};
+        used.forEach(m => Object.keys(m.byCat || {}).forEach(c => { cats[c] = (cats[c] || 0) + m.byCat[c] / n; }));
+        Object.keys(DEFAULT_FIXED).forEach(c => { if (!(c in cats)) cats[c] = 0; });
+        let fixedOps = 0, varOps = 0;
+        Object.keys(cats).forEach(c => { if (fixedCats[c]) fixedOps += cats[c]; else varOps += cats[c]; });
+        const manualTotal = manualFixed.reduce((a, x) => a + (Number(numOnly(x.amount)) || 0), 0);
+        const fixed = gaji + fixedOps + manualTotal;
+        const variable = hpp + terbuang + varOps;
+        const price = pendapatan / qty;
+        const varPerCup = variable / qty;
+        const contrib = price - varPerCup;
+        const bepCups = contrib > 0 ? fixed / contrib : null;
+        const bepRp = bepCups === null ? null : bepCups * price;
+        const openDays = Number(hariBuka) || Math.round(avg(m => m.openDays)) || 30;
+        const bepPerDay = bepCups === null ? null : bepCups / openDays;
+        const labaBulan = contrib * qty - fixed;
+        const margin = bepCups === null ? null : (qty - bepCups) / qty;
+        const mAwal = Number(numOnly(modalAwal)) || 0, mBack = Number(numOnly(modalKembali)) || 0;
+        const sisaModal = Math.max(0, mAwal - mBack);
+        const payback = labaBulan > 0 && sisaModal > 0 ? sisaModal / labaBulan : null;
+        const usedLabel = (basis === 'cur' || !past.length) ? ('bulan berjalan (' + MONTHS_ID[cur.month - 1] + ')') : ('rata-rata ' + n + ' bulan lalu');
+        return { qty, pendapatan, gaji, hpp, terbuang, cats, fixedOps, varOps, manualTotal, fixed, variable, price, varPerCup, contrib, bepCups, bepRp, openDays, bepPerDay, labaBulan, margin, sisaModal, payback, mAwal, usedLabel, cur, onlyCur: !past.length };
+      }, [data, basis, fixedCats, manualFixed, hariBuka, modalAwal, modalKembali]);
+
+      const card = { background: '#fff', border: '1px solid #e2e8f0', borderRadius: 16, padding: 16 };
+      const lbl = { fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: .4 };
+      const inp = { width: '100%', border: '1px solid #cbd5e1', borderRadius: 10, padding: '8px 10px', fontSize: 14, outline: 'none' };
+      const catNames = calc && !calc.empty ? Object.keys(calc.cats).sort((a, b) => calc.cats[b] - calc.cats[a]) : [];
+      const curProg = calc && !calc.empty && calc.bepCups ? Math.min(100, Math.round(calc.cur.qty / calc.bepCups * 100)) : 0;
+      const curProj = calc && !calc.empty && calc.cur.daysElapsed ? calc.cur.qty / calc.cur.daysElapsed * calc.cur.daysInMonth : 0;
+
+      return (
+        <div className="h-full overflow-y-auto p-4 md:p-6" style={{ background: '#f8fafc' }}>
+          <div style={{ maxWidth: 900, margin: '0 auto' }}>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <div>
+                <h2 className="text-xl font-bold" style={{ color: '#0f172a' }}><i className="fa-solid fa-scale-balanced mr-2" style={{ color: '#059669' }}></i>Analisis BEP</h2>
+                <p className="text-xs" style={{ color: '#64748b' }}>Titik impas penjualan Minum.Es. Halaman ini hanya bisa dibuka Owner.</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <select value={bid} onChange={e => setBid(e.target.value)} style={{ ...inp, width: 'auto' }}>
+                  {branchList.map(b => <option key={b.ID} value={b.ID}>{b.Name}</option>)}
+                </select>
+                <button onClick={load} disabled={loading} style={{ border: '1px solid #cbd5e1', borderRadius: 10, padding: '8px 12px', fontSize: 13, fontWeight: 600, background: '#fff' }}><i className="fa-solid fa-rotate mr-1"></i>Muat Ulang</button>
+              </div>
+            </div>
+
+            {loading && <div style={card}><i className="fa-solid fa-spinner fa-spin mr-2"></i>Memuat data penjualan & biaya...</div>}
+            {!loading && err && <div style={{ ...card, borderColor: '#fecaca', color: '#b91c1c' }}>{err}</div>}
+
+            {!loading && !err && calc && calc.empty && (
+              <div style={card}>Belum ada penjualan pada periode yang dipakai, jadi BEP belum bisa dihitung. Coba pilih dasar hitung "Bulan berjalan" setelah ada penjualan.</div>
+            )}
+
+            {!loading && !err && calc && !calc.empty && (
+              <div className="space-y-4">
+                <div style={card}>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <div style={lbl}>Dasar hitung: {calc.usedLabel}</div>
+                    <div className="flex gap-1">
+                      {[['avg', 'Rata-rata bulan lalu'], ['cur', 'Bulan berjalan']].map(([k, t]) => (
+                        <button key={k} onClick={() => setBasis(k)} style={{ padding: '6px 10px', borderRadius: 8, fontSize: 12, fontWeight: 700, border: '1px solid ' + (basis === k ? '#059669' : '#cbd5e1'), background: basis === k ? '#ecfdf5' : '#fff', color: basis === k ? '#047857' : '#475569' }}>{t}</button>
+                      ))}
+                    </div>
+                  </div>
+                  {calc.onlyCur && basis === 'avg' && <div className="text-xs mb-2" style={{ color: '#b45309' }}>Belum ada bulan lalu yang punya penjualan, jadi memakai bulan berjalan.</div>}
+                  {calc.bepCups === null ? (
+                    <div style={{ color: '#b91c1c', fontWeight: 600 }}>Harga jual per gelas lebih kecil dari biaya variabel per gelas, jadi BEP tidak bisa tercapai. Periksa HPP/harga jual.</div>
+                  ) : (
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                      <div style={{ background: '#ecfdf5', borderRadius: 12, padding: 12 }}><div style={lbl}>BEP gelas / bulan</div><div className="text-2xl font-bold" style={{ color: '#047857' }}>{fmtN(Math.ceil(calc.bepCups))}</div></div>
+                      <div style={{ background: '#ecfdf5', borderRadius: 12, padding: 12 }}><div style={lbl}>BEP omzet / bulan</div><div className="text-lg font-bold" style={{ color: '#047857' }}>{fmtRp(calc.bepRp)}</div></div>
+                      <div style={{ background: '#ecfdf5', borderRadius: 12, padding: 12 }}><div style={lbl}>BEP gelas / hari</div><div className="text-2xl font-bold" style={{ color: '#047857' }}>{fmtN(Math.ceil(calc.bepPerDay))}</div><div className="text-xs" style={{ color: '#64748b' }}>buka {calc.openDays} hari/bulan</div></div>
+                      <div style={{ background: calc.labaBulan >= 0 ? '#eff6ff' : '#fef2f2', borderRadius: 12, padding: 12 }}><div style={lbl}>Estimasi laba bersih / bulan</div><div className="text-lg font-bold" style={{ color: calc.labaBulan >= 0 ? '#1d4ed8' : '#b91c1c' }}>{fmtRp(calc.labaBulan)}</div></div>
+                    </div>
+                  )}
+                </div>
+
+                <div style={card}>
+                  <div style={lbl}>Rumus yang dipakai</div>
+                  <div className="text-sm mt-2 space-y-1" style={{ color: '#334155' }}>
+                    <div>Rata-rata gelas terjual: <b>{fmtN(calc.qty)}</b> / bulan · harga rata-rata <b>{fmtRp(calc.price)}</b> / gelas</div>
+                    <div>Biaya variabel (HPP + terbuang + biaya variabel lain): <b>{fmtRp(calc.variable)}</b> = <b>{fmtRp(calc.varPerCup)}</b> / gelas</div>
+                    <div>Sisa per gelas (kontribusi): <b>{fmtRp(calc.contrib)}</b></div>
+                    <div>Biaya tetap / bulan: <b>{fmtRp(calc.fixed)}</b> <span style={{ color: '#64748b' }}>(gaji {fmtRp(calc.gaji)} + biaya tetap {fmtRp(calc.fixedOps)} + manual {fmtRp(calc.manualTotal)})</span></div>
+                    {calc.bepCups !== null && <div>BEP = {fmtRp(calc.fixed)} ÷ {fmtRp(calc.contrib)} = <b>{fmtN(Math.ceil(calc.bepCups))} gelas</b></div>}
+                  </div>
+                </div>
+
+                {calc.bepCups !== null && (
+                  <div style={card}>
+                    <div style={lbl}>Posisi dibanding BEP</div>
+                    <div className="text-sm mt-2 space-y-2" style={{ color: '#334155' }}>
+                      <div>
+                        Bulan {MONTHS_ID[calc.cur.month - 1]} berjalan: <b>{fmtN(calc.cur.qty)}</b> dari <b>{fmtN(Math.ceil(calc.bepCups))}</b> gelas ({curProg}%)
+                        <div style={{ height: 10, background: '#e2e8f0', borderRadius: 6, marginTop: 6, overflow: 'hidden' }}><div style={{ width: curProg + '%', height: '100%', background: curProg >= 100 ? '#059669' : '#f59e0b' }}></div></div>
+                        <div className="text-xs mt-1" style={{ color: '#64748b' }}>Perkiraan akhir bulan: {fmtN(curProj)} gelas {curProj >= calc.bepCups ? '(di atas BEP)' : '(di bawah BEP)'}</div>
+                      </div>
+                      <div>Margin of safety: <b>{calc.margin >= 0 ? Math.round(calc.margin * 100) + '%' : 'negatif (rugi)'}</b> <span style={{ color: '#64748b' }}>— penjualan boleh turun segini sebelum rugi.</span></div>
+                      {calc.mAwal > 0 && <div>Sisa modal belum kembali: <b>{fmtRp(calc.sisaModal)}</b>{calc.payback ? <> · estimasi balik modal <b>{calc.payback.toFixed(1)} bulan</b> lagi</> : (calc.sisaModal === 0 ? ' · modal sudah kembali' : ' · belum bisa diestimasi (laba belum positif)')}</div>}
+                    </div>
+                  </div>
+                )}
+
+                <div style={card}>
+                  <div style={lbl}>Pengaturan asumsi (tersimpan per outlet)</div>
+                  <div className="text-xs mt-1 mb-3" style={{ color: '#64748b' }}>Centang kategori biaya yang sifatnya tetap tiap bulan. Yang tidak dicentang dihitung sebagai biaya variabel (naik-turun mengikuti penjualan). Gaji & uang makan otomatis biaya tetap.</div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2 mb-3">
+                    {catNames.map(c => (
+                      <label key={c} className="flex items-center justify-between gap-2" style={{ border: '1px solid #e2e8f0', borderRadius: 10, padding: '8px 10px', fontSize: 13 }}>
+                        <span className="flex items-center gap-2"><input type="checkbox" checked={!!fixedCats[c]} onChange={e => { setFixedCats(p => ({ ...p, [c]: e.target.checked })); setDirty(true); }} />{c}</span>
+                        <b style={{ color: '#334155' }}>{fmtRp(calc.cats[c])}</b>
+                      </label>
+                    ))}
+                    {!catNames.length && <div className="text-xs" style={{ color: '#64748b' }}>Belum ada biaya operasional tercatat.</div>}
+                  </div>
+                  <div style={lbl}>Biaya tetap tambahan (belum dicatat sebagai biaya)</div>
+                  <div className="text-xs mb-2" style={{ color: '#64748b' }}>Contoh: sewa setahun dibagi 12, cicilan alat. Jangan isi jika sudah tercatat di Laporan Keuangan, supaya tidak terhitung dua kali.</div>
+                  {manualFixed.map((x, i) => (
+                    <div key={i} className="flex gap-2 mb-2">
+                      <input style={inp} placeholder="Nama biaya" value={x.name} onChange={e => { const v = e.target.value; setManualFixed(p => p.map((r, j) => j === i ? { ...r, name: v } : r)); setDirty(true); }} />
+                      <input style={{ ...inp, textAlign: 'right' }} inputMode="numeric" placeholder="Rp / bulan" value={x.amount} onChange={e => { const v = dotted(e.target.value); setManualFixed(p => p.map((r, j) => j === i ? { ...r, amount: v } : r)); setDirty(true); }} />
+                      <button onClick={() => { setManualFixed(p => p.filter((_, j) => j !== i)); setDirty(true); }} style={{ padding: '0 10px', color: '#b91c1c' }}><i className="fa-solid fa-trash"></i></button>
+                    </div>
+                  ))}
+                  <button onClick={() => { setManualFixed(p => [...p, { name: '', amount: '' }]); setDirty(true); }} style={{ fontSize: 13, fontWeight: 700, color: '#047857', marginBottom: 12 }}><i className="fa-solid fa-plus mr-1"></i>Tambah biaya tetap</button>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div><div style={lbl}>Hari buka / bulan</div><input style={inp} inputMode="numeric" placeholder={'otomatis (' + calc.openDays + ')'} value={hariBuka} onChange={e => { setHariBuka(numOnly(e.target.value).slice(0, 2)); setDirty(true); }} /></div>
+                    <div><div style={lbl}>Modal awal (Rp)</div><input style={{ ...inp, textAlign: 'right' }} inputMode="numeric" value={modalAwal} onChange={e => { setModalAwal(dotted(e.target.value)); setDirty(true); }} /></div>
+                    <div><div style={lbl}>Modal sudah kembali (Rp)</div><input style={{ ...inp, textAlign: 'right' }} inputMode="numeric" value={modalKembali} onChange={e => { setModalKembali(dotted(e.target.value)); setDirty(true); }} /></div>
+                  </div>
+                  <div className="mt-3 flex items-center gap-3">
+                    <button onClick={save} disabled={saving || !dirty} style={{ padding: '10px 18px', borderRadius: 10, fontWeight: 700, color: '#fff', background: (saving || !dirty) ? '#94a3b8' : '#059669' }}>{saving ? 'Menyimpan...' : 'Simpan Pengaturan'}</button>
+                    {dirty && <span className="text-xs" style={{ color: '#b45309' }}>Ada perubahan belum disimpan (hasil di atas sudah memakai perubahan).</span>}
+                  </div>
+                </div>
+
+                <div style={card}>
+                  <div style={lbl}>Data per bulan</div>
+                  <div style={{ overflowX: 'auto' }}>
+                    <table className="w-full text-sm mt-2" style={{ minWidth: 560 }}>
+                      <thead><tr style={{ textAlign: 'right', color: '#64748b', fontSize: 11 }}><th style={{ textAlign: 'left' }}>Bulan</th><th>Gelas</th><th>Omzet</th><th>HPP</th><th>Gaji</th><th>Biaya lain</th><th>Hari buka</th></tr></thead>
+                      <tbody>
+                        {data.months.map(m => (
+                          <tr key={m.year + '-' + m.month} style={{ textAlign: 'right', borderTop: '1px solid #f1f5f9' }}>
+                            <td style={{ textAlign: 'left' }}>{MONTHS_ID[m.month - 1]} {m.year}{m.isCurrent ? ' (berjalan)' : ''}</td>
+                            <td>{fmtN(m.qty)}</td><td>{fmtRp(m.pendapatan)}</td><td>{fmtRp(m.hpp)}</td><td>{fmtRp(m.gaji)}</td><td>{fmtRp(m.biayaLain)}</td><td>{m.openDays}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
     function FinancialReportView({ branch, allowBranchFilter, readOnly }) {
       const [subTab, setSubTab] = useState('labarugi');
       const [branchList, setBranchList] = useState([]);
