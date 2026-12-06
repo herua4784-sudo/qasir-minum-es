@@ -10313,94 +10313,44 @@
       return { groups: out, total: n, popLimit, avgMargin };
     }
 
-    // Diagram 4 kotak: sumbu datar = jumlah terjual, sumbu tegak = laba per gelas. Garis tengah = patokan outlet.
-    // Tiap sisi garis tengah diberi lebar sama (skala bertahap) supaya keempat kotak selalu terbaca jelas.
-    function MenuQuadrantChart({ cls, defs, rp }) {
-      const W = 560, H = 400, L = 46, R = 12, T = 12, B = 36, PAD = 14;
-      const pw = W - L - R, ph = H - T - B;
-      const all = [];
-      defs.forEach(d => cls.groups[d.key].forEach(r => all.push({ ...r, d })));
-      if (all.length === 0) return null;
-      const maxQty = Math.max(...all.map(r => r.qty), cls.popLimit + 1);
-      const loY = Math.min(...all.map(r => r.margin), cls.avgMargin - 1);
-      const hiY = Math.max(...all.map(r => r.margin), cls.avgMargin + 1);
-      const maxProfit = Math.max(...all.map(r => (r.profit > 0 ? r.profit : 0)), 1); // menu rugi tetap digambar (ukuran minimum)
-      const half = (v, lo, mid, hi, size, pad) => {
-        const h = size / 2;
-        const t = v <= mid ? (v - lo) / ((mid - lo) || 1) * h : h + (v - mid) / ((hi - mid) || 1) * h;
-        return Math.max(pad, Math.min(size - pad, t));
-      };
-      const X = (v) => L + half(v, 0, cls.popLimit, maxQty, pw, PAD);
-      const Y = (v) => T + ph - half(v, loY, cls.avgMargin, hiY, ph, 30); // sisakan pita untuk judul kotak di atas/bawah
-      const midX = L + pw / 2, midY = T + ph / 2;
-      // Penempatan label sederhana: coba kanan, kiri, atas, bawah titik; lewati bila bertabrakan.
-      const boxes = [
-        { x: L, y: T, w: 100, h: 18 }, { x: L + pw - 100, y: T, w: 100, h: 18 },
-        { x: L, y: T + ph - 18, w: 100, h: 18 }, { x: L + pw - 100, y: T + ph - 18, w: 100, h: 18 }
-      ]; // judul 4 kotak: label titik tidak boleh menimpanya
-      const hit = (b) => boxes.some(o => b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y);
-      const pts = all.map(r => ({ ...r, cx: X(r.qty), cy: Y(r.margin), rad: 5 + 9 * Math.sqrt(Math.max(0, r.profit) / maxProfit) }))
-        .sort((a, b) => b.profit - a.profit);
-      pts.forEach(p => {
-        const text = p.name.length > 16 ? p.name.slice(0, 15) + '…' : p.name;
-        const w = text.length * 5.8, h = 12;
-        const cands = [
-          { x: p.cx + p.rad + 3, y: p.cy - h / 2, anchor: 'start', tx: p.cx + p.rad + 3 },
-          { x: p.cx - p.rad - 3 - w, y: p.cy - h / 2, anchor: 'end', tx: p.cx - p.rad - 3 },
-          { x: p.cx - w / 2, y: p.cy - p.rad - 3 - h, anchor: 'middle', tx: p.cx },
-          { x: p.cx - w / 2, y: p.cy + p.rad + 3, anchor: 'middle', tx: p.cx }
-        ];
-        const ok = cands.find(c => c.x >= L && c.x + w <= W - R && c.y >= T && c.y + h <= T + ph && !hit({ x: c.x, y: c.y, w, h }));
-        if (ok) { boxes.push({ x: ok.x, y: ok.y, w, h }); p.label = { text, tx: ok.tx, ty: ok.y + h - 2, anchor: ok.anchor }; }
-        boxes.push({ x: p.cx - p.rad, y: p.cy - p.rad, w: p.rad * 2, h: p.rad * 2 });
-      });
-      const q = (key) => defs.find(d => d.key === key);
-      return (
-        <div className="mb-4 rounded-2xl border bg-white p-2 md:p-3">
-          <svg viewBox={'0 0 ' + W + ' ' + H} style={{ width: '100%', height: 'auto', display: 'block' }} role="img" aria-label="Diagram 4 kategori menu">
-            <rect x={midX} y={T} width={pw / 2} height={ph / 2} fill={q('bintang').bg} />
-            <rect x={L} y={T} width={pw / 2} height={ph / 2} fill={q('untungSepi').bg} />
-            <rect x={midX} y={midY} width={pw / 2} height={ph / 2} fill={q('larisTipis').bg} />
-            <rect x={L} y={midY} width={pw / 2} height={ph / 2} fill={q('sepiTipis').bg} />
-            <rect x={L} y={T} width={pw} height={ph} fill="none" stroke="#cbd5e1" />
-            <line x1={midX} y1={T} x2={midX} y2={T + ph} stroke="#94a3b8" strokeDasharray="5 4" />
-            <line x1={L} y1={midY} x2={L + pw} y2={midY} stroke="#94a3b8" strokeDasharray="5 4" />
-            <text x={L + pw - 6} y={T + 15} textAnchor="end" fontSize="11" fontWeight="bold" fill={q('bintang').fg}>Menu Bintang</text>
-            <text x={L + 6} y={T + 15} textAnchor="start" fontSize="11" fontWeight="bold" fill={q('untungSepi').fg}>Untung Tapi Sepi</text>
-            <text x={L + pw - 6} y={T + ph - 8} textAnchor="end" fontSize="11" fontWeight="bold" fill={q('larisTipis').fg}>Laris Tapi Tipis</text>
-            <text x={L + 6} y={T + ph - 8} textAnchor="start" fontSize="11" fontWeight="bold" fill={q('sepiTipis').fg}>Sepi dan Tipis</text>
-            {pts.map(p => (
-              <g key={p.name}>
-                <title>{p.name + ' | ' + p.qty + ' gelas | ' + rp(p.margin) + ' per gelas | total laba ' + rp(p.profit)}</title>
-                <circle cx={p.cx} cy={p.cy} r={p.rad} fill={p.d.fg} fillOpacity="0.55" stroke={p.d.fg} strokeWidth="1.5" />
-                {p.label && <text x={p.label.tx} y={p.label.ty} textAnchor={p.label.anchor} fontSize="10.5" fill="#1f2937" fontWeight="600">{p.label.text}</text>}
-              </g>
-            ))}
-            <text x={L + pw / 2} y={H - 8} textAnchor="middle" fontSize="11" fill="#64748b">Jumlah terjual (makin ke kanan makin laris)</text>
-            <text transform={'translate(13 ' + (T + ph / 2) + ') rotate(-90)'} textAnchor="middle" fontSize="11" fill="#64748b">Laba per gelas (makin ke atas makin tebal)</text>
-            <text x={midX + 4} y={T + ph + 12} fontSize="9.5" fill="#64748b">{'patokan ' + Math.ceil(cls.popLimit) + ' gelas'}</text>
-          </svg>
-          <p className="text-[11px] text-gray-500 px-1 pb-1">Garis putus-putus = patokan outlet ini (terjual {Math.ceil(cls.popLimit)} gelas, laba {rp(cls.avgMargin)} per gelas). Ukuran titik = total laba menu itu. Sentuh atau arahkan ke titik untuk melihat angkanya.</p>
-        </div>
-      );
-    }
-
-    function MenuCategoryPanel({ menuByBranch, branchList, branch }) {
+    function MenuCategoryPanel({ menuByBranch, branchList, branch, outletIds, productsByBranch, lastSale }) {
       const [sel, setSel] = useState('');
       const [openAll, setOpenAll] = useState({});
-      const order = (branchList || []).map(b => b.ID);
-      const ids = Object.keys(menuByBranch || {}).filter(id => (menuByBranch[id] || []).length > 0)
-        .sort((a, b) => (order.indexOf(a) < 0 ? 99 : order.indexOf(a)) - (order.indexOf(b) < 0 ? 99 : order.indexOf(b)));
+      const [winDays, setWinDays] = useState(30);
+      const ids = (outletIds && outletIds.length) ? outletIds : Object.keys(menuByBranch || {});
       const nameOf = (id) => ((branchList || []).find(b => b.ID === id) || {}).Name || (branch && branch.ID === id ? branch.Name : '') || id;
       const rp = (x) => 'Rp ' + Math.round(x).toLocaleString('id-ID');
       const cur = ids.indexOf(sel) >= 0 ? sel : ids[0];
-      const cls = cur ? classifyMenus(menuByBranch[cur]) : null;
+      const cls = cur ? classifyMenus((menuByBranch || {})[cur]) : null;
+      // Tidak Laku: menu yang sudah punya harga jual di outlet ini, tetapi tidak ada penjualan dalam N hari terakhir.
+      // Memakai jendela waktunya sendiri (14/30/60 hari), TIDAK ikut pilihan periode di halaman, supaya
+      // memilih "Hari Ini" tidak membuat semua menu terlihat tidak laku.
+      const prods = cur && productsByBranch ? productsByBranch[cur] : undefined;
+      const ls = (lastSale && lastSale[cur]) || { ids: {}, names: {}, firstTs: 0 };
+      const dayMs = 86400000;
+      const today0 = new Date(); today0.setHours(0, 0, 0, 0);
+      const cutoff = today0.getTime() - (winDays - 1) * dayMs;
+      const daysOfData = ls.firstTs ? Math.floor((today0.getTime() - new Date(ls.firstTs).setHours(0, 0, 0, 0)) / dayMs) + 1 : 0;
+      const fmtDate = (ts) => {
+        const d = new Date(ts);
+        return d.toLocaleDateString('id-ID', d.getFullYear() === new Date().getFullYear() ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
+      };
+      const neverSold = Array.isArray(prods)
+        ? prods.filter(p => Number(p.Price) > 0 || Number(p.Harga_Jumbo) > 0)
+            .map(p => {
+              const last = Math.max(ls.ids[p.ID] || 0, ls.names[String(p.Name || '').trim().toLowerCase()] || 0);
+              return { name: p.Name, category: p.Category || 'Tanpa Kategori', price: Number(p.Price) || Number(p.Harga_Jumbo) || 0, last };
+            })
+            .filter(r => r.last < cutoff)
+            .sort((x, y) => (x.last === 0 ? 0 : 1) - (y.last === 0 ? 0 : 1) || x.last - y.last || String(x.category).localeCompare(String(y.category)) || String(x.name).localeCompare(String(y.name)))
+        : null;
       const defs = [
         { key: 'bintang', title: 'Menu Bintang', icon: 'fa-star', sub: 'Laris dan laba tebal', tip: 'Pertahankan. Jaga stok dan kualitasnya, jadikan menu andalan dan tawarkan lebih dulu ke pembeli.', bg: '#fffbeb', border: '#fcd34d', fg: '#b45309' },
         { key: 'larisTipis', title: 'Laris Tapi Tipis', icon: 'fa-fire', sub: 'Laris, tapi laba per gelas kecil', tip: 'Laku tapi untungnya tipis. Pertimbangkan naikkan harga sedikit, cek takaran dan bahan termahal, atau dorong ukuran Jumbo.', bg: '#fff7ed', border: '#fdba74', fg: '#c2410c' },
         { key: 'untungSepi', title: 'Untung Tapi Sepi', icon: 'fa-gem', sub: 'Laba tebal, tapi kurang laku', tip: 'Untungnya bagus tapi jarang dibeli. Promosikan, jadikan rekomendasi kasir, atau buat paket bundling.', bg: '#eff6ff', border: '#93c5fd', fg: '#1d4ed8' },
         { key: 'sepiTipis', title: 'Sepi dan Tipis', icon: 'fa-hourglass-half', sub: 'Kurang laku dan laba kecil', tip: 'Perlu dievaluasi. Perbaiki resep atau harga, atau pertimbangkan dikeluarkan dari menu bila tetap sepi.', bg: '#f8fafc', border: '#cbd5e1', fg: '#475569' }
       ];
+      const nv = { title: 'Tidak Laku', icon: 'fa-circle-question', sub: 'Ada harga di outlet ini, tapi tidak ada penjualan dalam ' + winDays + ' hari terakhir', tip: 'Lihat kolom Riwayat. "Belum pernah sama sekali": cek apakah menunya terlihat di kasir (coba jadikan Favorit), harganya wajar, dan karyawan bisa membuatnya. "Terakhir terjual ...": cek apa yang berubah sejak itu (harga naik, bahan sering habis, resep diganti). Beri waktu uji 2-4 minggu; kalau tetap tidak laku dan memang tidak dijual di outlet ini, kosongkan harganya agar tidak tampil di kasir.', bg: '#faf5ff', border: '#d8b4fe', fg: '#7e22ce' };
       return (
         <div className="bg-white rounded-2xl shadow-sm border overflow-hidden mt-6">
           <div className="p-4 border-b bg-gray-50 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
@@ -10416,63 +10366,113 @@
               </div>
             )}
           </div>
-          {!cls ? (
-            <p className="text-center text-gray-400 py-8 text-sm">Belum ada penjualan pada periode ini untuk dikelompokkan.</p>
-          ) : (
-            <div className="p-4">
+          <div className="p-4">
+            {cls ? (
               <p className="text-xs text-gray-500 mb-3">
-                <b>{nameOf(cur)}</b>: {cls.total} menu terjual. Patokan outlet ini: <b>laris</b> bila terjual minimal {Math.ceil(cls.popLimit)} gelas, <b>laba tebal</b> bila laba kotor minimal {rp(cls.avgMargin)} per gelas (rata-rata outlet). Ukuran Medium dan Jumbo digabung per menu; menu yang tidak terjual di periode ini tidak ikut.
+                <b>{nameOf(cur)}</b>: {cls.total} menu terjual. Patokan outlet ini: <b>laris</b> bila terjual minimal {Math.ceil(cls.popLimit)} gelas, <b>laba tebal</b> bila laba kotor minimal {rp(cls.avgMargin)} per gelas (rata-rata outlet). Ukuran Medium dan Jumbo digabung per menu; menu yang tidak terjual di periode ini tidak ikut ke empat kategori ini (lihat kartu Tidak Laku di bawah).
               </p>
-              {cls.total < 4 && <p className="text-xs font-bold mb-3" style={{ color: '#b45309' }}>Data masih sedikit. Pilih periode lebih panjang (misalnya Bulan Ini) agar pengelompokan lebih bermakna.</p>}
-              <MenuQuadrantChart cls={cls} defs={defs} rp={rp} />
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {defs.map(d => {
-                  const rows = cls.groups[d.key];
-                  const showAll = !!openAll[cur + d.key];
-                  const shown = showAll ? rows : rows.slice(0, 6);
-                  return (
-                    <div key={d.key} className="rounded-2xl overflow-hidden" style={{ background: d.bg, border: '1px solid ' + d.border }}>
-                      <div className="p-3 flex items-center justify-between" style={{ borderBottom: '1px solid ' + d.border }}>
-                        <div className="flex items-center gap-2">
-                          <i className={'fa-solid ' + d.icon} style={{ color: d.fg }}></i>
-                          <div>
-                            <p className="font-bold text-sm" style={{ color: d.fg }}>{d.title}</p>
-                            <p className="text-[11px] text-gray-500">{d.sub}</p>
-                          </div>
+            ) : (
+              <p className="text-center text-gray-400 py-4 text-sm">Belum ada penjualan pada periode ini di {nameOf(cur)} untuk dikelompokkan ke empat kategori pertama.</p>
+            )}
+            {cls && cls.total < 4 && <p className="text-xs font-bold mb-3" style={{ color: '#b45309' }}>Data masih sedikit. Pilih periode lebih panjang (misalnya Bulan Ini) agar pengelompokan lebih bermakna.</p>}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {cls && defs.map(d => {
+                const rows = cls.groups[d.key];
+                const showAll = !!openAll[cur + d.key];
+                const shown = showAll ? rows : rows.slice(0, 6);
+                return (
+                  <div key={d.key} className="rounded-2xl overflow-hidden" style={{ background: d.bg, border: '1px solid ' + d.border }}>
+                    <div className="p-3 flex items-center justify-between" style={{ borderBottom: '1px solid ' + d.border }}>
+                      <div className="flex items-center gap-2">
+                        <i className={'fa-solid ' + d.icon} style={{ color: d.fg }}></i>
+                        <div>
+                          <p className="font-bold text-sm" style={{ color: d.fg }}>{d.title}</p>
+                          <p className="text-[11px] text-gray-500">{d.sub}</p>
                         </div>
-                        <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-white" style={{ color: d.fg, border: '1px solid ' + d.border }}>{rows.length} menu</span>
                       </div>
-                      <div className="p-2">
-                        {rows.length === 0 ? (
-                          <p className="text-center text-gray-400 text-xs py-4">Tidak ada menu di kategori ini.</p>
-                        ) : (
-                          <table className="w-full text-left text-xs">
-                            <thead><tr className="text-gray-400"><th className="p-1.5 font-semibold">Menu</th><th className="p-1.5 font-semibold text-right">Terjual</th><th className="p-1.5 font-semibold text-right">Laba/gelas</th><th className="p-1.5 font-semibold text-right">Total laba</th></tr></thead>
-                            <tbody>
-                              {shown.map(r => (
-                                <tr key={r.name} className="border-t" style={{ borderColor: d.border }}>
-                                  <td className="p-1.5 font-bold text-gray-800">{r.name}</td>
-                                  <td className="p-1.5 text-right text-gray-700">{r.qty}</td>
-                                  <td className="p-1.5 text-right text-gray-700">{rp(r.margin)}</td>
-                                  <td className="p-1.5 text-right font-semibold" style={{ color: d.fg }}>{rp(r.profit)}</td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        )}
-                        {rows.length > 6 && (
-                          <button onClick={() => setOpenAll({ ...openAll, [cur + d.key]: !showAll })} className="w-full text-center text-xs font-bold py-1.5" style={{ color: d.fg }}>
-                            {showAll ? 'Ringkas' : 'Tampilkan semua (' + rows.length + ')'}
-                          </button>
-                        )}
-                      </div>
-                      <p className="px-3 pb-3 text-[11px] leading-relaxed text-gray-600"><b>Saran:</b> {d.tip}</p>
+                      <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-white" style={{ color: d.fg, border: '1px solid ' + d.border }}>{rows.length} menu</span>
                     </div>
-                  );
-                })}
+                    <div className="p-2">
+                      {rows.length === 0 ? (
+                        <p className="text-center text-gray-400 text-xs py-4">Tidak ada menu di kategori ini.</p>
+                      ) : (
+                        <table className="w-full text-left text-xs">
+                          <thead><tr className="text-gray-400"><th className="p-1.5 font-semibold">Menu</th><th className="p-1.5 font-semibold text-right">Terjual</th><th className="p-1.5 font-semibold text-right">Laba/gelas</th><th className="p-1.5 font-semibold text-right">Total laba</th></tr></thead>
+                          <tbody>
+                            {shown.map(r => (
+                              <tr key={r.name} className="border-t" style={{ borderColor: d.border }}>
+                                <td className="p-1.5 font-bold text-gray-800">{r.name}</td>
+                                <td className="p-1.5 text-right text-gray-700">{r.qty}</td>
+                                <td className="p-1.5 text-right text-gray-700">{rp(r.margin)}</td>
+                                <td className="p-1.5 text-right font-semibold" style={{ color: d.fg }}>{rp(r.profit)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      )}
+                      {rows.length > 6 && (
+                        <button onClick={() => setOpenAll({ ...openAll, [cur + d.key]: !showAll })} className="w-full text-center text-xs font-bold py-1.5" style={{ color: d.fg }}>
+                          {showAll ? 'Ringkas' : 'Tampilkan semua (' + rows.length + ')'}
+                        </button>
+                      )}
+                    </div>
+                    <p className="px-3 pb-3 text-[11px] leading-relaxed text-gray-600"><b>Saran:</b> {d.tip}</p>
+                  </div>
+                );
+              })}
+              <div className="rounded-2xl overflow-hidden md:col-span-2" style={{ background: nv.bg, border: '1px solid ' + nv.border }}>
+                <div className="p-3 flex flex-col md:flex-row md:items-center md:justify-between gap-2" style={{ borderBottom: '1px solid ' + nv.border }}>
+                  <div className="flex items-center gap-2">
+                    <i className={'fa-solid ' + nv.icon} style={{ color: nv.fg }}></i>
+                    <div>
+                      <p className="font-bold text-sm" style={{ color: nv.fg }}>{nv.title}</p>
+                      <p className="text-[11px] text-gray-500">{nv.sub}</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="bg-white rounded-lg p-0.5 flex" style={{ border: '1px solid ' + nv.border }}>
+                      {[14, 30, 60].map(dv => (
+                        <button key={dv} onClick={() => setWinDays(dv)} className="px-2.5 py-1 rounded-md text-xs font-bold" style={winDays === dv ? { background: nv.fg, color: '#fff' } : { color: nv.fg }}>{dv} hari</button>
+                      ))}
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-white" style={{ color: nv.fg, border: '1px solid ' + nv.border }}>{neverSold ? neverSold.length + ' menu' : '...'}</span>
+                  </div>
+                </div>
+                <div className="p-2">
+                  {daysOfData < winDays && (
+                    <p className="text-[11px] font-bold px-2 py-1.5" style={{ color: '#b45309' }}>
+                      {daysOfData === 0 ? 'Belum ada penjualan tercatat di outlet ini, jadi semua menu tampak tidak laku.' : 'Penjualan outlet ini baru tercatat ' + daysOfData + ' hari, kurang dari ' + winDays + ' hari. Menu yang belum laku di sini belum tentu memang tidak laku.'}
+                    </p>
+                  )}
+                  {neverSold === null ? (
+                    <p className="text-center text-gray-400 text-xs py-4">Memuat daftar menu...</p>
+                  ) : neverSold.length === 0 ? (
+                    <p className="text-center text-gray-400 text-xs py-4">Semua menu yang berharga di outlet ini ada penjualannya dalam {winDays} hari terakhir.</p>
+                  ) : (
+                    <table className="w-full text-left text-xs">
+                      <thead><tr className="text-gray-400"><th className="p-1.5 font-semibold">Menu</th><th className="p-1.5 font-semibold">Kategori</th><th className="p-1.5 font-semibold">Riwayat</th><th className="p-1.5 font-semibold text-right">Harga</th></tr></thead>
+                      <tbody>
+                        {(openAll[cur + 'never'] ? neverSold : neverSold.slice(0, 8)).map(r => (
+                          <tr key={r.name} className="border-t" style={{ borderColor: nv.border }}>
+                            <td className="p-1.5 font-bold text-gray-800">{r.name}</td>
+                            <td className="p-1.5 text-gray-600">{r.category}</td>
+                            <td className="p-1.5 font-semibold" style={{ color: r.last ? '#64748b' : nv.fg }}>{r.last ? 'Terakhir terjual: ' + fmtDate(r.last) : 'Belum pernah sama sekali'}</td>
+                            <td className="p-1.5 text-right text-gray-700">{rp(r.price)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                  {neverSold && neverSold.length > 8 && (
+                    <button onClick={() => setOpenAll({ ...openAll, [cur + 'never']: !openAll[cur + 'never'] })} className="w-full text-center text-xs font-bold py-1.5" style={{ color: nv.fg }}>
+                      {openAll[cur + 'never'] ? 'Ringkas' : 'Tampilkan semua (' + neverSold.length + ')'}
+                    </button>
+                  )}
+                </div>
+                <p className="px-3 pb-3 text-[11px] leading-relaxed text-gray-600"><b>Saran:</b> {nv.tip} Kartu ini tidak ikut pilihan periode di atas; ia memakai jendela {winDays} hari terakhir.</p>
               </div>
             </div>
-          )}
+          </div>
         </div>
       );
     }
@@ -10485,6 +10485,7 @@
       const [sizeFilter, setSizeFilter] = useState('Semua');
       const [openCat, setOpenCat] = useState('');
       const [productCatMap, setProductCatMap] = useState({});
+      const [productsByBranch, setProductsByBranch] = useState({});   // untuk kategori 'Belum Pernah Terjual'
       const [loading, setLoading] = useState(true);
       const [loadError, setLoadError] = useState('');
       const [timeFilter, setTimeFilter] = useState(forceDailyOnly ? 'Hari Ini' : 'Hari Ini');
@@ -10514,6 +10515,41 @@
           setProductCatMap(m);
         }).catch(() => {});
       }, [viewBranchId]);
+
+      const outletIds = viewBranchId !== 'ALL' ? [viewBranchId] : (branchList.length ? branchList.map(b => b.ID) : [branch ? branch.ID : 'BR001']);
+      const outletKey = outletIds.join(',');
+      useEffect(() => {
+        outletIds.forEach(id => {
+          cachedFetch('products_' + id, () => runGoogleScript('getProducts', id))
+            .then(list => setProductsByBranch(prev => ({ ...prev, [id]: Array.isArray(list) ? list : [] })))
+            .catch(() => {});
+        });
+      }, [outletKey]);
+
+      // Penjualan terakhir tiap menu per outlet (seluruh riwayat; transaksi dibatalkan tidak dihitung), dipakai kartu "Tidak Laku".
+      const lastSale = React.useMemo(() => {
+        const out = {};
+        (rawTrx || []).forEach(t => {
+          if (String(t.Status || '').toUpperCase() === 'DIBATALKAN') return;
+          let ts = 0;
+          if (!/\d+\D+\d+\D+\d+/.test(String(t.Date || ''))) return; // tanggal rusak: jangan dianggap baru terjual
+          try { const d = parseIndoDate(t.Date); ts = d && typeof d.getTime === 'function' ? d.getTime() : 0; } catch (e) { ts = 0; }
+          if (!ts || isNaN(ts)) return;
+          const b = viewBranchId !== 'ALL' ? viewBranchId : (t.Branch_ID || 'BR001');
+          let items = t.Items;
+          try { if (typeof items === 'string') items = JSON.parse(items); } catch (e) { items = null; }
+          if (!Array.isArray(items)) return;
+          if (!out[b]) out[b] = { ids: {}, names: {}, firstTs: 0 };
+          if (!out[b].firstTs || ts < out[b].firstTs) out[b].firstTs = ts;
+          items.forEach(it => {
+            if (!it) return;
+            if (it.ID && ts > (out[b].ids[it.ID] || 0)) out[b].ids[it.ID] = ts;
+            const nm = String(it.Name || '').replace(' (Medium)', '').replace(' (Jumbo)', '').trim().toLowerCase();
+            if (nm && ts > (out[b].names[nm] || 0)) out[b].names[nm] = ts;
+          });
+        });
+        return out;
+      }, [rawTrx, viewBranchId]);
 
       useEffect(() => {
         setLoading(true);
@@ -10857,7 +10893,7 @@
             </div>
 
           </div>
-          <MenuCategoryPanel menuByBranch={stats.menuByBranch} branchList={branchList} branch={branch} />
+          <MenuCategoryPanel menuByBranch={stats.menuByBranch} branchList={branchList} branch={branch} outletIds={outletIds} productsByBranch={productsByBranch} lastSale={lastSale} />
           </>)}
 
           {detailOnly && (() => {
