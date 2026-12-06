@@ -10324,7 +10324,7 @@
       const maxQty = Math.max(...all.map(r => r.qty), cls.popLimit + 1);
       const loY = Math.min(...all.map(r => r.margin), cls.avgMargin - 1);
       const hiY = Math.max(...all.map(r => r.margin), cls.avgMargin + 1);
-      const maxProfit = Math.max(...all.map(r => r.profit), 1);
+      const maxProfit = Math.max(...all.map(r => (r.profit > 0 ? r.profit : 0)), 1); // menu rugi tetap digambar (ukuran minimum)
       const half = (v, lo, mid, hi, size, pad) => {
         const h = size / 2;
         const t = v <= mid ? (v - lo) / ((mid - lo) || 1) * h : h + (v - mid) / ((hi - mid) || 1) * h;
@@ -10339,7 +10339,7 @@
         { x: L, y: T + ph - 18, w: 100, h: 18 }, { x: L + pw - 100, y: T + ph - 18, w: 100, h: 18 }
       ]; // judul 4 kotak: label titik tidak boleh menimpanya
       const hit = (b) => boxes.some(o => b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y);
-      const pts = all.map(r => ({ ...r, cx: X(r.qty), cy: Y(r.margin), rad: 5 + 9 * Math.sqrt(r.profit / maxProfit) }))
+      const pts = all.map(r => ({ ...r, cx: X(r.qty), cy: Y(r.margin), rad: 5 + 9 * Math.sqrt(Math.max(0, r.profit) / maxProfit) }))
         .sort((a, b) => b.profit - a.profit);
       pts.forEach(p => {
         const text = p.name.length > 16 ? p.name.slice(0, 15) + '…' : p.name;
