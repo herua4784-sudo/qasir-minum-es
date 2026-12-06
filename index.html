@@ -9929,7 +9929,12 @@
         const cur = data.months[0];
         const past = data.months.slice(1).filter(m => m.qty > 0);
         let used;
-        if (basis === 'cur' || !past.length) used = [cur]; else used = past;
+        if (basis === 'cur' || !past.length) {
+          // Bulan berjalan belum penuh: proyeksikan ke sebulan penuh supaya sebanding dengan biaya tetap sebulan.
+          const f = cur.daysElapsed > 0 ? cur.daysInMonth / cur.daysElapsed : 1;
+          const byC = {}; Object.keys(cur.byCat || {}).forEach(c => { byC[c] = cur.byCat[c] * f; });
+          used = [{ ...cur, qty: cur.qty * f, pendapatan: cur.pendapatan * f, hpp: cur.hpp * f, gaji: cur.gaji * f, terbuang: cur.terbuang * f, byCat: byC, openDays: cur.daysInMonth }];
+        } else used = past;
         const n = used.length;
         const avg = (f) => used.reduce((a, m) => a + f(m), 0) / n;
         const qty = avg(m => m.qty);
@@ -9958,7 +9963,7 @@
         const mAwal = Number(numOnly(modalAwal)) || 0, mBack = Number(numOnly(modalKembali)) || 0;
         const sisaModal = Math.max(0, mAwal - mBack);
         const payback = labaBulan > 0 && sisaModal > 0 ? sisaModal / labaBulan : null;
-        const usedLabel = (basis === 'cur' || !past.length) ? ('bulan berjalan (' + MONTHS_ID[cur.month - 1] + ')') : ('rata-rata ' + n + ' bulan lalu');
+        const usedLabel = (basis === 'cur' || !past.length) ? ('bulan berjalan (' + MONTHS_ID[cur.month - 1] + ', diproyeksikan 1 bulan penuh)') : ('rata-rata ' + n + ' bulan lalu');
         return { qty, pendapatan, gaji, hpp, terbuang, cats, fixedOps, varOps, manualTotal, fixed, variable, price, varPerCup, contrib, bepCups, bepRp, openDays, bepPerDay, labaBulan, margin, sisaModal, payback, mAwal, usedLabel, cur, onlyCur: !past.length };
       }, [data, basis, fixedCats, manualFixed, hariBuka, modalAwal, modalKembali]);
 
