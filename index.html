@@ -6728,6 +6728,7 @@
       const [customPrice, setCustomPrice] = useState('');
       const [buySource, setBuySource] = useState('toko'); // 'toko' = beli di luar gudang, 'gudang' = dari gudang tapi harga berubah
       const [storeName, setStoreName] = useState('');
+      const [itemNote, setItemNote] = useState(''); // keterangan bebas, misal merek (Diamond / Ultra Milk)
       const [submitting, setSubmitting] = useState(false);
       const notify = useNotification();
       const branchId = branch ? branch.ID : 'BR001';
@@ -6772,9 +6773,10 @@
             ingredientId,
             'Masuk',
             Number(qty),
-            !customPriceMode ? 'Ambil dari Gudang'
+            (!customPriceMode ? 'Ambil dari Gudang'
               : (buySource === 'gudang' ? 'Ambil dari Gudang (harga berubah)'
-                : 'Beli di luar gudang' + (storeName.trim() ? ' · ' + storeName.trim().replace(/\[|\]/g, '').slice(0, 60) : '')),
+                : 'Beli di luar gudang' + (storeName.trim() ? ' · ' + storeName.trim().replace(/\[|\]/g, '').slice(0, 60) : '')))
+              + (itemNote.trim() ? ' · ' + itemNote.trim().replace(/\[|\]/g, '').slice(0, 60) : ''),
             eff.name || 'Kasir',
             hasPurchaseUnit ? 'purchase' : 'base',
             branchId,
@@ -6793,6 +6795,7 @@
             setCustomPriceMode(false);
             setCustomPrice('');
             setStoreName('');
+            setItemNote('');
             setBuySource('toko');
             loadData();
           } else {
@@ -6849,6 +6852,11 @@
                       = {previewConverted} {selectedIngredient.Unit} akan masuk ke stok
                     </p>
                   )}
+                </div>
+
+                <div>
+                  <label className="block text-sm font-semibold text-gray-700 mb-1">Keterangan / merek <span className="font-normal text-gray-400">(opsional)</span></label>
+                  <input type="text" value={itemNote} onChange={e => setItemNote(e.target.value)} maxLength={60} placeholder="Misal: Diamond, Ultra Milk" className="w-full px-3 py-2.5 border rounded-lg text-sm" />
                 </div>
 
                 <div className="border-t pt-4">
