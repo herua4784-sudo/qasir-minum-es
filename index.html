@@ -10798,11 +10798,19 @@
         return out;
       }, [rawTrx, viewBranchId]);
 
+      // Hanya muat transaksi sejak tanggal yang dibutuhkan (awal periode terpilih, atau 61 hari lalu untuk kartu
+      // "Tidak Laku" bila lebih baru) — bukan seluruh riwayat sejak awal, supaya login Owner tidak lama.
+      const sinceStr = (() => {
+        const pr = resolvePeriodRange(timeFilter, startDate, endDate);
+        const lim = new Date(); lim.setHours(0, 0, 0, 0); lim.setDate(lim.getDate() - 61);
+        const st = pr.start < lim ? pr.start : lim;
+        return st.getFullYear() + '-' + String(st.getMonth() + 1).padStart(2, '0') + '-' + String(st.getDate()).padStart(2, '0');
+      })();
       useEffect(() => {
         setLoading(true);
         setLoadError('');
         const branchParam = viewBranchId === 'ALL' ? undefined : viewBranchId;
-        cachedFetch('transactions_' + (branchParam || 'ALL'), () => runGoogleScript('getTransactions', branchParam)).then(data => {
+        cachedFetch('transactions_' + (branchParam || 'ALL') + '_' + sinceStr, () => runGoogleScript('getTransactions', branchParam, sinceStr)).then(data => {
           setRawTrx(data || []);
           setLoading(false);
         }).catch(err => {
@@ -10810,7 +10818,7 @@
           setLoadError(String((err && err.message) || err || 'Gagal memuat'));
           setLoading(false);
         });
-      }, [viewBranchId]);
+      }, [viewBranchId, sinceStr]);
 
       const processData = () => {
         try {
@@ -10979,9 +10987,9 @@
                 <button
                   onClick={() => {
                     const branchParam = viewBranchId === 'ALL' ? undefined : viewBranchId;
-                    invalidateCache('transactions_' + (branchParam || 'ALL'));
+                    invalidateCache('transactions_' + (branchParam || 'ALL') + '_' + sinceStr);
                     setLoading(true);
-                    cachedFetch('transactions_' + (branchParam || 'ALL'), () => runGoogleScript('getTransactions', branchParam)).then(data => {
+                    cachedFetch('transactions_' + (branchParam || 'ALL') + '_' + sinceStr, () => runGoogleScript('getTransactions', branchParam, sinceStr)).then(data => {
                       setRawTrx(data || []);
                       setLoading(false);
                     }).catch(() => setLoading(false));
