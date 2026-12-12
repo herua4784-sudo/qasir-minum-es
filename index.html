@@ -10986,7 +10986,8 @@
           return {
             sizeList, catList, profList, menuByBranch,
             omzet: Math.round(omzet), profit: Math.round(profit), trxCount, avgTrxValue: Math.round(avgTrxValue), avgDailySales: Math.round(avgDailySales), 
-            busiestDay, busiestHourStr, topProductsList, allProductsList, aiTips
+            busiestDay, busiestHourStr, topProductsList, allProductsList, aiTips,
+            totalCups: allProductsList.reduce((a, x) => a + (Number(x.qty) || 0), 0)
           };
         } catch (globalErr) {
           console.error("Critical error in processData:", globalErr);
@@ -11089,6 +11090,7 @@
                <i className="fa-solid fa-receipt absolute right-4 top-6 text-5xl text-purple-50 opacity-50"></i>
                <p className="text-gray-500 text-xs font-bold uppercase tracking-wider mb-1">Total Transaksi (Nota)</p>
                <h3 className="text-3xl font-black text-gray-800">{stats.trxCount} <span className="text-sm font-medium text-gray-400">pesanan</span></h3>
+               <p className="text-sm font-bold mt-1" style={{ color: '#7c3aed' }}><i className="fa-solid fa-glass-water mr-1"></i>{(stats.totalCups || 0).toLocaleString('id-ID')} gelas terjual</p>
             </div>
           </div>
 
