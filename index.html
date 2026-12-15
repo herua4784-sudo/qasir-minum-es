@@ -1353,6 +1353,107 @@
       return p.build();
     }
 
+    // ---- Slip Setoran Tutup Outlet (dicetak bersama uang yang disetor) ----
+    // r = satu catatan Outlet_Closings yang sudah ditutup (dipakai di layar Buka & Tutup Kasir dan Riwayat Tutup Outlet).
+    function closingSlipLines(r, branchName, settings) {
+      const st = settings || {};
+      const money = function (n) { return 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID'); };
+      const hm = function (v) { const s = String(v || ''); return s.length >= 16 ? s.substring(11, 16) : ''; };
+      const diff = Math.round(Number(r.Difference) || 0);
+      const L = [];
+      L.push({ k: 'center', b: true, a: st.STORE_NAME || 'MINUM.ES' });
+      L.push({ k: 'center', b: true, a: 'SLIP SETORAN TUTUP OUTLET' });
+      if (branchName) L.push({ k: 'center', a: branchName });
+      L.push({ k: 'center', a: String(r.Date || '') });
+      L.push({ k: 'div' });
+      L.push({ k: 'lr', a: 'Dibuka', b2: String(r.Opened_By || '-') + ' ' + hm(r.Opened_At) });
+      L.push({ k: 'lr', a: 'Ditutup', b2: String(r.Closed_By || '-') + ' ' + hm(r.Closed_At) });
+      L.push({ k: 'div' });
+      L.push({ k: 'lr', a: 'Kas awal', b2: money(r.Opening_Cash) });
+      L.push({ k: 'lr', a: 'Jumlah transaksi', b2: String(Number(r.Trx_Count) || 0) });
+      L.push({ k: 'lr', a: 'Total penjualan', b2: money(r.Total_Sales) });
+      L.push({ k: 'lr', a: ' - Tunai', b2: money(r.Cash_Sales) });
+      L.push({ k: 'lr', a: ' - QRIS', b2: money(r.Qris_Sales) });
+      if (Number(r.Drawer_Expense) > 0) L.push({ k: 'lr', a: 'Diambil dari laci', b2: money(r.Drawer_Expense) });
+      if (Number(r.Drawer_Expense) > 0 && r.Drawer_Note) L.push({ k: 'text', a: 'Untuk: ' + r.Drawer_Note });
+      L.push({ k: 'div' });
+      L.push({ k: 'lr', a: 'Seharusnya di laci', b2: money(r.Expected_Cash) });
+      L.push({ k: 'lr', a: 'Uang fisik', b2: money(r.Counted_Cash) });
+      L.push({ k: 'lr', b: true, a: 'Selisih', b2: diff === 0 ? 'PAS' : ((diff > 0 ? 'LEBIH ' : 'KURANG ') + money(Math.abs(diff))) });
+      L.push({ k: 'div' });
+      L.push({ k: 'lr', b: true, a: 'DISETOR', b2: money(r.Deposit) });
+      L.push({ k: 'lr', a: 'Kas awal besok', b2: money(r.Next_Opening_Cash) });
+      if (r.Notes) L.push({ k: 'text', a: 'Catatan: ' + r.Notes });
+      L.push({ k: 'gap' });
+      L.push({ k: 'sign' });
+      return L;
+    }
+
+    function buildEscPosClosingSlip(r, branchName, settings) {
+      const width = (settings && settings.PAPER_SIZE === '80mm') ? 48 : 32;
+      const p = createEscPos(width);
+      p.init();
+      closingSlipLines(r, branchName, settings).forEach(function (x) {
+        if (x.k === 'center') { p.align(1); if (x.b) p.bold(true); p.wrapped(x.a); if (x.b) p.bold(false); p.align(0); }
+        else if (x.k === 'div') p.divider('-');
+        else if (x.k === 'lr') { if (x.b) p.bold(true); p.lr(x.a, x.b2); if (x.b) p.bold(false); }
+        else if (x.k === 'text') p.wrapped(x.a);
+        else if (x.k === 'gap') p.line('');
+        else if (x.k === 'sign') {
+          const half = Math.floor((width - 2) / 2);
+          const pad = function (t) { return t + new Array(Math.max(0, half - t.length) + 1).join(' '); };
+          p.line(pad('Penyetor') + '  Penerima');
+          p.line(''); p.line(''); p.line('');
+          p.line(new Array(half + 1).join('_') + '  ' + new Array(half + 1).join('_'));
+        }
+      });
+      p.feed(4);
+      return p.build();
+    }
+
+    function printClosingSlip(r, branchName, settings) {
+      if (getPrintPrefs().method === 'rawbt') { sendToRawBT(buildEscPosClosingSlip(r, branchName, settings)); return; }
+      const esc = function (v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+      const bodyWidth = (settings && settings.PAPER_SIZE === '80mm') ? '70mm' : '48mm';
+      let html = '';
+      closingSlipLines(r, branchName, settings).forEach(function (x) {
+        const w = x.b ? 'font-weight:900;' : '';
+        if (x.k === 'center') html += '<div style="text-align:center;' + w + '">' + esc(x.a) + '</div>';
+        else if (x.k === 'div') html += '<div style="border-top:1px dashed #000;margin:4px 0"></div>';
+        else if (x.k === 'lr') html += '<div style="display:flex;justify-content:space-between;gap:6px;' + w + '"><span>' + esc(x.a) + '</span><span style="text-align:right">' + esc(x.b2) + '</span></div>';
+        else if (x.k === 'text') html += '<div style="word-break:break-word">' + esc(x.a) + '</div>';
+        else if (x.k === 'gap') html += '<div style="height:8px"></div>';
+        else if (x.k === 'sign') html += '<div style="display:flex;justify-content:space-between;margin-top:4px"><span>Penyetor</span><span>Penerima</span></div><div style="display:flex;justify-content:space-between;margin-top:34px"><span style="border-top:1px solid #000;width:44%"></span><span style="border-top:1px solid #000;width:44%"></span></div>';
+      });
+      let iframe = document.getElementById('closing-slip-iframe');
+      if (!iframe) {
+        iframe = document.createElement('iframe');
+        iframe.id = 'closing-slip-iframe';
+        iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+        document.body.appendChild(iframe);
+      }
+      const doc = iframe.contentWindow.document;
+      doc.open();
+      doc.write('<html><head><meta charset="utf-8"><style>@page{margin:0}body{margin:0;padding:2mm;width:' + bodyWidth + ';font-family:monospace;font-size:11px;line-height:1.25;color:#000}</style></head><body>' + html + '</body></html>');
+      doc.close();
+      setTimeout(function () { try { iframe.contentWindow.focus(); iframe.contentWindow.print(); } catch (e) {} }, 300);
+    }
+
+    // Pengaturan toko + nama outlet untuk slip (dimuat sekali, boleh dari cache offline).
+    function useClosingSlipInfo() {
+      const [info, setInfo] = useState({ settings: {}, branches: [] });
+      useEffect(() => {
+        let alive = true;
+        Promise.all([
+          runGoogleScript('getSettings').catch(() => ({})),
+          runGoogleScript('getBranches').catch(() => [])
+        ]).then(([s, b]) => { if (alive) setInfo({ settings: s || {}, branches: b || [] }); });
+        return () => { alive = false; };
+      }, []);
+      const branchName = (id) => { const b = (info.branches || []).find(x => x.ID === id); return b ? b.Name : ''; };
+      return { settings: info.settings, branchName };
+    }
+
     function buildEscPosOrderTicket(trx, settings) {
       const width = (settings && settings.PAPER_SIZE === '80mm') ? 48 : 32;
       const p = createEscPos(width);
@@ -8082,6 +8183,7 @@
     }
 
     function OutletDayView({ user, branch }) {
+      const slipInfo = useClosingSlipInfo();
       const notify = useNotification();
       const eff = useEffectiveStaff(user, branch);
       const branchId = branch ? branch.ID : 'BR001';
@@ -8270,7 +8372,8 @@
                 )}
                 {/* STATUS */}
                 <div style={{ ...card, background: closed ? '#f1f5f9' : opened ? '#ecfdf5' : '#fffbeb' }}>
-                  {closed ? <p className="text-sm font-bold text-gray-700"><i className="fa-solid fa-lock mr-2"></i>Outlet sudah ditutup oleh {rec.Closed_By} · {String(rec.Closed_At).substring(11)}{rec._pending ? ' · menunggu sinkron' : ''}</p>
+                  {closed ? <div><p className="text-sm font-bold text-gray-700"><i className="fa-solid fa-lock mr-2"></i>Outlet sudah ditutup oleh {rec.Closed_By} · {String(rec.Closed_At).substring(11)}{rec._pending ? ' · menunggu sinkron' : ''}</p>
+                    {!rec._pending && <button onClick={() => printClosingSlip(rec, (branch && branch.Name) || '', slipInfo.settings)} className="mt-3 w-full font-bold text-white" style={{ background: '#4f46e5', borderRadius: 12, padding: '12px 14px' }}><i className="fa-solid fa-print mr-2"></i>Cetak Slip Setoran</button>}</div>
                     : opened ? <p className="text-sm font-bold" style={{ color: '#047857' }}><i className="fa-solid fa-door-open mr-2"></i>Dibuka oleh {rec.Opened_By} · {String(rec.Opened_At).substring(11)} · Kas awal {rpFmt(rec.Opening_Cash)}{rec._pending ? ' · menunggu sinkron' : ''}</p>
                     : <p className="text-sm font-bold" style={{ color: '#b45309' }}><i className="fa-solid fa-door-closed mr-2"></i>Outlet belum dibuka hari ini</p>}
                 </div>
@@ -8407,6 +8510,7 @@
 
     // Untuk Owner / Rekan Bisnis: riwayat tutup outlet + selisih kas.
     function ClosingsHistoryView({ branch, canDelete, editor }) {
+      const slipInfo = useClosingSlipInfo();
       const notify = useNotification();
       const branchId = branch ? branch.ID : undefined;
       const now = new Date();
@@ -8498,6 +8602,7 @@
                         {r.Closed && <p className="text-[11px] text-gray-500" style={{ flex: 1, textAlign: 'right' }}>Seharusnya <b className="text-gray-700">{rpFmt(r.Expected_Cash)}</b> · Fisik <b className="text-gray-700">{rpFmt(r.Counted_Cash)}</b></p>}
                         <div className="flex items-center gap-2" onClick={e => e.stopPropagation()}>
                           {r.Closed ? <DiffBadge diff={r.Difference} /> : <span className="text-xs font-bold px-2 py-1 rounded-lg" style={{ background: '#fffbeb', color: '#b45309' }}>Belum ditutup</span>}
+                          {r.Closed && <button onClick={() => printClosingSlip(r, slipInfo.branchName(r.Branch_ID) || (branch && branch.Name) || '', slipInfo.settings)} title="Cetak slip setoran" className="text-gray-500 w-7 h-7"><i className="fa-solid fa-print text-xs"></i></button>}
                           {canDelete && r.Closed && <button onClick={() => openEdit(r)} title="Koreksi uang fisik / setoran" className="text-indigo-500 w-7 h-7"><i className="fa-solid fa-pen-to-square text-xs"></i></button>}
                           {canDelete && <button onClick={() => del(r)} title="Hapus catatan" className="text-red-400 w-7 h-7"><i className="fa-solid fa-trash-can text-xs"></i></button>}
                         </div>
