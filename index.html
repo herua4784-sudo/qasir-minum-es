@@ -1403,8 +1403,8 @@
       p.init();
       if (logoRaster) { p.align(1); p.bytes(logoRaster); p.align(0); }
       p.align(1); p.bold(true); p.wrapped(st.STORE_NAME || 'MINUM.ES'); p.bold(false);
-      if (String(st.STORE_SLOGAN == null ? 'Segarnya Alami Tanpa Batas' : st.STORE_SLOGAN).trim()) p.wrapped(st.STORE_SLOGAN == null ? 'Segarnya Alami Tanpa Batas' : st.STORE_SLOGAN);
       { const bl = receiptBranchLine(trx); if (bl) { p.bold(true); p.wrapped(bl); p.bold(false); } }
+      if (String(st.STORE_SLOGAN == null ? 'Segarnya Alami Tanpa Batas' : st.STORE_SLOGAN).trim()) p.wrapped(st.STORE_SLOGAN == null ? 'Segarnya Alami Tanpa Batas' : st.STORE_SLOGAN);
       p.align(0);
       p.line('');
       p.lr(String(trx.id), String(trx.date));
@@ -1697,8 +1697,8 @@
             <div class="center">
               ${logoUrl ? `<img id="store-logo" src="${logoUrl}" class="logo-img" style="${isEmbeddedLogo ? '' : 'display:none;'}" onload="this.style.display='inline-block'" /><br/>` : ''}
               <span class="header-title">${storeName}</span><br/>
+              ${receiptBranchLine(trx) ? `<span style="font-size: ${baseFontSize}px; font-weight: 900;">${esc(receiptBranchLine(trx))}</span><br/>` : ''}
               <span style="font-size: ${baseFontSize - 1}px; font-weight: 700;">${storeSlogan}</span>
-              ${receiptBranchLine(trx) ? `<br/><span style="font-size: ${baseFontSize}px; font-weight: 900;">${esc(receiptBranchLine(trx))}</span>` : ''}
             </div>
 
             <div style="margin-top: 8px; display:flex; justify-content:space-between; align-items:baseline; font-size: ${Math.max(baseFontSize - 2, 7)}px; white-space: nowrap; gap: 6px;">
