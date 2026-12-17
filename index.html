@@ -1366,6 +1366,32 @@
 
 
 
+    // Nama cabang di struk: diambil dari trx.branchName, atau dicari dari kode cabang (trx.branchId).
+
+    const _branchNameMap = {};
+
+    function primeBranchNames() {
+
+      return runGoogleScript('getBranches').then(function (list) {
+
+        (list || []).forEach(function (b) { _branchNameMap[b.ID] = b.Name; });
+
+      }).catch(function () {});
+
+    }
+
+    function receiptBranchLine(trx) {
+
+      const name = String((trx && (trx.branchName || _branchNameMap[trx.branchId || ''])) || '').trim();
+
+      if (!name) return '';
+
+      return /^(cabang|outlet)\b/i.test(name) ? name : 'Cabang ' + name;
+
+    }
+
+
+
     function buildEscPosReceipt(trx, settings, logoRaster, pOverride) {
       const st = settings || {};
       const width = (st.PAPER_SIZE === '80mm') ? 48 : 32;
@@ -1377,7 +1403,9 @@
       p.init();
       if (logoRaster) { p.align(1); p.bytes(logoRaster); p.align(0); }
       p.align(1); p.bold(true); p.wrapped(st.STORE_NAME || 'MINUM.ES'); p.bold(false);
-      if (String(st.STORE_SLOGAN == null ? 'Segarnya Alami Tanpa Batas' : st.STORE_SLOGAN).trim()) p.wrapped(st.STORE_SLOGAN == null ? 'Segarnya Alami Tanpa Batas' : st.STORE_SLOGAN); p.align(0);
+      if (String(st.STORE_SLOGAN == null ? 'Segarnya Alami Tanpa Batas' : st.STORE_SLOGAN).trim()) p.wrapped(st.STORE_SLOGAN == null ? 'Segarnya Alami Tanpa Batas' : st.STORE_SLOGAN);
+      { const bl = receiptBranchLine(trx); if (bl) { p.bold(true); p.wrapped(bl); p.bold(false); } }
+      p.align(0);
       p.line('');
       p.lr(String(trx.id), String(trx.date));
       p.right(String(trx.paymentMethod || ''));
@@ -1670,6 +1698,7 @@
               ${logoUrl ? `<img id="store-logo" src="${logoUrl}" class="logo-img" style="${isEmbeddedLogo ? '' : 'display:none;'}" onload="this.style.display='inline-block'" /><br/>` : ''}
               <span class="header-title">${storeName}</span><br/>
               <span style="font-size: ${baseFontSize - 1}px; font-weight: 700;">${storeSlogan}</span>
+              ${receiptBranchLine(trx) ? `<br/><span style="font-size: ${baseFontSize}px; font-weight: 900;">${esc(receiptBranchLine(trx))}</span>` : ''}
             </div>
 
             <div style="margin-top: 8px; display:flex; justify-content:space-between; align-items:baseline; font-size: ${Math.max(baseFontSize - 2, 7)}px; white-space: nowrap; gap: 6px;">
@@ -2307,6 +2336,8 @@
       if (checkingSession) {
         return <div className="min-h-screen bg-slate-100"></div>;
       }
+
+      useEffect(() => { if (user) primeBranchNames(); }, [user]);
 
       if (!user) {
         return (
@@ -7694,7 +7725,7 @@
                
                {(() => {
                   const pw = formData.PAPER_SIZE === '80mm' ? 48 : 32;
-                  const sample = { id: 'TRX-499698', date: '16/12/26 10:18', paymentMethod: 'QRIS', items: [{ Name: 'Thai Tea (Jumbo)', qty: 1, Price: 8000 }, { Name: 'Teh Hijau Original (Medium)', qty: 2, Price: 5000 }], total: 18000, cashReceived: 20000, change: 2000 };
+                  const sample = { branchName: 'Nama Cabang', id: 'TRX-499698', date: '16/12/26 10:18', paymentMethod: 'QRIS', items: [{ Name: 'Thai Tea (Jumbo)', qty: 1, Price: 8000 }, { Name: 'Teh Hijau Original (Medium)', qty: 2, Price: 5000 }], total: 18000, cashReceived: 20000, change: 2000 };
                   const rows = buildEscPosReceipt(sample, formData, null, createEscPosPreview(pw));
                   const scale = 0.65; // 1 karakter printer = 12 titik; di layar font 13px (lebar karakter 7,8px)
                   const showLogo = formData.STORE_LOGO_URL && getPrintPrefs().logo;
@@ -7798,6 +7829,7 @@
             id: t.TRX_ID,
             date: t.Date,
             cashier: t.Cashier,
+            branchId: t.Branch_ID || 'BR001',
             paymentMethod: t.Payment_Method || 'Tunai',
             items: items,
             total: Number(t.Total),
@@ -11850,6 +11882,8 @@
               date: res.date,
               cashier: cashierName,
               paymentMethod,
+              branchId: branch ? branch.ID : 'BR001',
+              branchName: branch ? branch.Name : '',
               items: cart,
               total,
               cashReceived: finalCashReceived,
