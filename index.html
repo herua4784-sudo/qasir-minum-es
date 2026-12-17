@@ -2331,13 +2331,13 @@
         confirm: triggerConfirm
       };
 
+      useEffect(() => { if (user) primeBranchNames(); }, [user]);
+
       // Selagi masih mengecek sesi tersimpan, tampilkan layar kosong sebentar
       // supaya tidak "kedip" ke layar login lalu langsung pindah ke dashboard.
       if (checkingSession) {
         return <div className="min-h-screen bg-slate-100"></div>;
       }
-
-      useEffect(() => { if (user) primeBranchNames(); }, [user]);
 
       if (!user) {
         return (
