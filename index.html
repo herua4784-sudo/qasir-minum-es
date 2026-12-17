@@ -10759,7 +10759,7 @@
       return { groups: out, total: n, popLimit, avgMargin };
     }
 
-    function MenuCategoryPanel({ menuByBranch, branchList, branch, outletIds, productsByBranch, lastSale }) {
+    function MenuCategoryPanel({ menuByBranch, branchList, branch, outletIds, productsByBranch, lastSale, histReady }) {
       const [sel, setSel] = useState('');
       const [openAll, setOpenAll] = useState({});
       const [winDays, setWinDays] = useState(30);
@@ -10781,7 +10781,7 @@
         const d = new Date(ts);
         return d.toLocaleDateString('id-ID', d.getFullYear() === new Date().getFullYear() ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
       };
-      const neverSold = Array.isArray(prods)
+      const neverSold = (histReady !== false && Array.isArray(prods))
         ? prods.filter(p => Number(p.Price) > 0 || Number(p.Harga_Jumbo) > 0)
             .map(p => {
               const last = Math.max(ls.ids[p.ID] || 0, ls.names[String(p.Name || '').trim().toLowerCase()] || 0);
@@ -10925,6 +10925,7 @@
 
     function ReportView({ forceDailyOnly, branch, allowBranchFilter, detailOnly }) {
       const [rawTrx, setRawTrx] = useState([]);
+      const [histReady, setHistReady] = useState(true);
       const [showAllProducts, setShowAllProducts] = useState(false);
       const [detailTab, setDetailTab] = useState('ukuran');   // ukuran | kategori | profit
       const [sortDir, setSortDir] = useState('desc');         // desc = tertinggi, asc = terendah
@@ -11005,19 +11006,47 @@
         const st = pr.start < lim ? pr.start : lim;
         return st.getFullYear() + '-' + String(st.getMonth() + 1).padStart(2, '0') + '-' + String(st.getDate()).padStart(2, '0');
       })();
-      useEffect(() => {
+      // Muat bertahap: (1) hanya periode terpilih -> laporan cepat tampil; (2) riwayat 61 hari di latar belakang
+      // untuk kartu "Tidak Laku" (kartu itu menunggu sampai tahap 2 selesai).
+      const periodStartStr = (() => {
+        const st = resolvePeriodRange(timeFilter, startDate, endDate).start;
+        return st.getFullYear() + '-' + String(st.getMonth() + 1).padStart(2, '0') + '-' + String(st.getDate()).padStart(2, '0');
+      })();
+      const reportLoadSeq = useRef(0);
+      const loadReportData = (force) => {
+        const seq = ++reportLoadSeq.current;
+        const branchParam = viewBranchId === 'ALL' ? undefined : viewBranchId;
+        const bk = (branchParam || 'ALL');
+        const twoStage = periodStartStr > sinceStr; // periode lebih pendek dari 61 hari
+        const keyFast = 'transactions_' + bk + '_' + periodStartStr;
+        const keyFull = 'transactions_' + bk + '_' + sinceStr;
+        if (force) invalidateCache(keyFast, keyFull);
         setLoading(true);
         setLoadError('');
-        const branchParam = viewBranchId === 'ALL' ? undefined : viewBranchId;
-        cachedFetch('transactions_' + (branchParam || 'ALL') + '_' + sinceStr, () => runGoogleScript('getTransactions', branchParam, sinceStr)).then(data => {
-          setRawTrx(data || []);
-          setLoading(false);
-        }).catch(err => {
+        setHistReady(!twoStage);
+        const fail = (err) => {
+          if (seq !== reportLoadSeq.current) return;
           console.error("Gagal memuat transaksi untuk laporan:", err);
           setLoadError(String((err && err.message) || err || 'Gagal memuat'));
           setLoading(false);
-        });
-      }, [viewBranchId, sinceStr]);
+        };
+        if (!twoStage) {
+          cachedFetch(keyFull, () => runGoogleScript('getTransactions', branchParam, sinceStr)).then(data => {
+            if (seq !== reportLoadSeq.current) return;
+            setRawTrx(data || []); setLoading(false); setHistReady(true);
+          }).catch(fail);
+          return;
+        }
+        cachedFetch(keyFast, () => runGoogleScript('getTransactions', branchParam, periodStartStr)).then(data => {
+          if (seq !== reportLoadSeq.current) return;
+          setRawTrx(data || []); setLoading(false);
+          cachedFetch(keyFull, () => runGoogleScript('getTransactions', branchParam, sinceStr)).then(full => {
+            if (seq !== reportLoadSeq.current) return;
+            setRawTrx(full || []); setHistReady(true);
+          }).catch(() => {});
+        }).catch(fail);
+      };
+      useEffect(() => { loadReportData(false); }, [viewBranchId, sinceStr, periodStartStr]);
 
       const processData = () => {
         try {
@@ -11185,15 +11214,7 @@
               <div className="flex items-center gap-3">
                 <h2 className="text-2xl font-bold text-gray-800">{detailOnly ? 'Ringkasan Penjualan' : 'Laporan & Analitik Bisnis'}</h2>
                 <button
-                  onClick={() => {
-                    const branchParam = viewBranchId === 'ALL' ? undefined : viewBranchId;
-                    invalidateCache('transactions_' + (branchParam || 'ALL') + '_' + sinceStr);
-                    setLoading(true);
-                    cachedFetch('transactions_' + (branchParam || 'ALL') + '_' + sinceStr, () => runGoogleScript('getTransactions', branchParam, sinceStr)).then(data => {
-                      setRawTrx(data || []);
-                      setLoading(false);
-                    }).catch(() => setLoading(false));
-                  }}
+                  onClick={() => loadReportData(true)}
                   disabled={loading}
                   className="bg-white border hover:bg-gray-50 text-gray-600 w-9 h-9 rounded-xl flex items-center justify-center transition-colors flex-shrink-0"
                   title="Muat ulang data terbaru"
@@ -11349,7 +11370,7 @@
             </div>
 
           </div>
-          <MenuCategoryPanel menuByBranch={stats.menuByBranch} branchList={branchList} branch={branch} outletIds={outletIds} productsByBranch={productsByBranch} lastSale={lastSale} />
+          <MenuCategoryPanel menuByBranch={stats.menuByBranch} branchList={branchList} branch={branch} outletIds={outletIds} productsByBranch={productsByBranch} lastSale={lastSale} histReady={histReady} />
           </>)}
 
           {detailOnly && (() => {
