@@ -7841,6 +7841,13 @@
         }
       };
 
+      // Hanya muat transaksi sejak awal periode terpilih (bukan seluruh riwayat sejak awal).
+      const sinceStr = (() => {
+        if (limitToday) return '';
+        const st = resolvePeriodRange(timeFilter, startDate, endDate).start;
+        return st.getFullYear() + '-' + String(st.getMonth() + 1).padStart(2, '0') + '-' + String(st.getDate()).padStart(2, '0');
+      })();
+
       const loadData = () => {
         setLoading(true);
         setLoadError('');
@@ -7855,14 +7862,14 @@
           }).catch((err) => { setLoadError(String((err && err.message) || err || 'Gagal memuat')); setLoading(false); });
         } else {
           const branchParam = viewBranchId === 'ALL' ? undefined : viewBranchId;
-          runGoogleScript('getTransactions', branchParam).then(data => {
+          runGoogleScript('getTransactions', branchParam, sinceStr || undefined).then(data => {
             setTrx(data || []);
             setLoading(false);
           }).catch((err) => { setLoadError(String((err && err.message) || err || 'Gagal memuat')); setLoading(false); });
         }
       };
 
-      useEffect(() => { loadData(); }, [viewBranchId]);
+      useEffect(() => { loadData(); }, [viewBranchId, sinceStr]);
 
       // Filter kalender (khusus tampilan "Seluruh Riwayat Transaksi", bukan riwayat harian kasir
       // yang memang sudah otomatis dibatasi hari ini)
@@ -9743,6 +9750,11 @@
       const [filterType, setFilterType] = useState('Semua');
       const [viewBranchId, setViewBranchId] = useState(allowBranchFilter ? 'ALL' : (branch ? branch.ID : 'BR001'));
       const notify = useNotification();
+      // Awalnya hanya 60 hari terakhir supaya cepat; tombol "Tampilkan lebih lama" memuat semuanya.
+      const [attSince, setAttSince] = useState(() => {
+        const d = new Date(); d.setDate(d.getDate() - 60);
+        return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      });
 
       const [printModalOpen, setPrintModalOpen] = useState(false);
       const [printBranchId, setPrintBranchId] = useState('ALL');
@@ -9757,6 +9769,7 @@
 
       const handleDeleteDatePick = (isoDate) => {
         setDeleteDatePicked(isoDate);
+        if (isoDate && attSince && isoDate < attSince) setAttSince(''); // tanggal lebih lama dari yang dimuat: muat semua
         if (isoDate) {
           const [y, m, d] = isoDate.split('-');
           setDeleteDate(`${Number(d)}/${Number(m)}/${y}`); // hilangkan angka 0 di depan, samakan dengan format tersimpan
@@ -9769,7 +9782,7 @@
       const loadAll = () => {
         setLoading(true);
         const branchParam = viewBranchId === 'ALL' ? undefined : viewBranchId;
-        runGoogleScript('getAttendance', branchParam).then(data => { setRecords(data || []); setLoading(false); }).catch(() => setLoading(false));
+        runGoogleScript('getAttendance', branchParam, attSince || undefined).then(data => { setRecords(data || []); setLoading(false); }).catch(() => setLoading(false));
       };
 
       useEffect(() => {
@@ -9779,7 +9792,7 @@
         cachedFetch('employees', () => runGoogleScript('getEmployees')).then(data => setEmployees(data || [])).catch(() => {});
       }, []);
 
-      useEffect(() => { loadAll(); }, [viewBranchId]);
+      useEffect(() => { loadAll(); }, [viewBranchId, attSince]);
 
       const getName = (username) => { const e = employees.find(x => x.Username === username); return e ? e.Name : username; };
       const getBranchName = (id) => { const b = branchList.find(x => x.ID === id); return b ? b.Name : (id || '-'); };
@@ -9814,7 +9827,7 @@
         setPrinting(true);
         try {
           const branchParam = printBranchId === 'ALL' ? undefined : printBranchId;
-          const data = await runGoogleScript('getAttendance', branchParam);
+          const data = await runGoogleScript('getAttendance', branchParam, printMonth + '-01');
           const [yearStr, monthStr] = printMonth.split('-');
           const filterYear = Number(yearStr), filterMonth = Number(monthStr);
 
@@ -10026,6 +10039,13 @@
                 </tbody>
               </table>
             </div>
+            {attSince && !loading && (
+              <div className="p-3 border-t text-center bg-gray-50">
+                <button onClick={() => setAttSince('')} className="text-sm font-bold text-indigo-600 hover:text-indigo-800">
+                  <i className="fa-solid fa-clock-rotate-left mr-1.5"></i>Menampilkan 60 hari terakhir. Tampilkan lebih lama
+                </button>
+              </div>
+            )}
           </div>
         </div>
       );
@@ -12439,8 +12459,29 @@
     }
     installBackButtonGuard();
 
+    // Pengaman layar putih: kalau ada kesalahan tak terduga saat menampilkan layar, tampilkan pesan + tombol muat ulang
+    // (antrean transaksi offline tetap aman karena tersimpan di perangkat, bukan di layar).
+    class AppErrorBoundary extends React.Component {
+      constructor(props) { super(props); this.state = { failed: false }; }
+      static getDerivedStateFromError() { return { failed: true }; }
+      componentDidCatch(err) { try { console.error('Kesalahan tampilan:', err); } catch (e) {} }
+      render() {
+        if (!this.state.failed) return this.props.children;
+        return (
+          <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, background: '#f8fafc', fontFamily: 'sans-serif' }}>
+            <div style={{ maxWidth: 360, textAlign: 'center' }}>
+              <div style={{ fontSize: 40, marginBottom: 8 }}>⚠️</div>
+              <h2 style={{ fontSize: 18, fontWeight: 800, color: '#1e293b', marginBottom: 8 }}>Tampilan mengalami gangguan</h2>
+              <p style={{ fontSize: 14, color: '#64748b', marginBottom: 16 }}>Data Anda aman, termasuk transaksi yang masih menunggu sinkron. Silakan muat ulang aplikasi.</p>
+              <button onClick={() => window.location.reload()} style={{ background: '#4f46e5', color: '#fff', fontWeight: 700, padding: '10px 20px', borderRadius: 12, border: 0, fontSize: 14 }}>Muat Ulang</button>
+            </div>
+          </div>
+        );
+      }
+    }
+
     const root = ReactDOM.createRoot(document.getElementById('root'));
-    root.render(<App />);
+    root.render(<AppErrorBoundary><App /></AppErrorBoundary>);
   </script>
 
   <script>
