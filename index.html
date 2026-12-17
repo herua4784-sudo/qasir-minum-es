@@ -1377,7 +1377,7 @@
       p.init();
       if (logoRaster) { p.align(1); p.bytes(logoRaster); p.align(0); }
       p.align(1); p.bold(true); p.wrapped(st.STORE_NAME || 'MINUM.ES'); p.bold(false);
-      p.wrapped(st.STORE_SLOGAN || 'Segarnya Alami Tanpa Batas'); p.align(0);
+      if (String(st.STORE_SLOGAN == null ? 'Segarnya Alami Tanpa Batas' : st.STORE_SLOGAN).trim()) p.wrapped(st.STORE_SLOGAN == null ? 'Segarnya Alami Tanpa Batas' : st.STORE_SLOGAN); p.align(0);
       p.line('');
       p.lr(String(trx.id), String(trx.date));
       p.right(String(trx.paymentMethod || ''));
@@ -1396,7 +1396,7 @@
       p.lr('Bayar', money(trx.cashReceived));
       p.bold(true); p.lr('Kembali', money(trx.change)); p.bold(false);
       p.line('');
-      p.center(st.STORE_FOOTER || 'Terima Kasih\nSilakan Datang Kembali!');
+      { const ft = st.STORE_FOOTER == null ? 'Terima Kasih\nSilakan Datang Kembali!' : st.STORE_FOOTER; if (String(ft).trim()) p.center(ft); }
       p.feed(4);
       return p.build();
     }
@@ -1558,10 +1558,10 @@
       // (misal "&" atau "<" di nama produk) supaya tidak merusak tampilan struk.
       const esc = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
       const storeName = esc(settings.STORE_NAME || "MINUM.ES");
-      const storeSlogan = esc(settings.STORE_SLOGAN || "Segarnya Alami Tanpa Batas");
-      const storeAddress = esc(settings.STORE_ADDRESS || "Cabang Utama Ruko Pahlawan");
+      const storeSlogan = esc(settings.STORE_SLOGAN == null ? "Segarnya Alami Tanpa Batas" : settings.STORE_SLOGAN);
+      const storeAddress = esc(settings.STORE_ADDRESS == null ? "Cabang Utama Ruko Pahlawan" : settings.STORE_ADDRESS);
       const paperSize = settings.PAPER_SIZE || "58mm";
-      const footerMsg = esc(settings.STORE_FOOTER || "Terima Kasih\nSilakan Datang Kembali!");
+      const footerMsg = esc(settings.STORE_FOOTER == null ? "Terima Kasih\nSilakan Datang Kembali!" : settings.STORE_FOOTER);
       const logoUrl = settings.STORE_LOGO_URL ? formatImageUrl(settings.STORE_LOGO_URL) : "";
       const isEmbeddedLogo = logoUrl.startsWith('data:');
 
@@ -7494,9 +7494,9 @@
       const [uploading, setUploading] = useState(false);
       const [formData, setFormData] = useState({
         STORE_NAME: settings.STORE_NAME || "MINUM.ES",
-        STORE_SLOGAN: settings.STORE_SLOGAN || "Segarnya Alami Tanpa Batas",
-        STORE_ADDRESS: settings.STORE_ADDRESS || "Cabang Utama Ruko Pahlawan",
-        STORE_FOOTER: settings.STORE_FOOTER || "Terima Kasih\nSilakan Datang Kembali!",
+        STORE_SLOGAN: settings.STORE_SLOGAN == null ? "Segarnya Alami Tanpa Batas" : settings.STORE_SLOGAN,
+        STORE_ADDRESS: settings.STORE_ADDRESS == null ? "Cabang Utama Ruko Pahlawan" : settings.STORE_ADDRESS,
+        STORE_FOOTER: settings.STORE_FOOTER == null ? "Terima Kasih\nSilakan Datang Kembali!" : settings.STORE_FOOTER,
         PAPER_SIZE: settings.PAPER_SIZE || "58mm",
         RECEIPT_FONT_SIZE: settings.RECEIPT_FONT_SIZE || "10",
         RECEIPT_LOGO_SIZE: settings.RECEIPT_LOGO_SIZE || "60",
@@ -7507,9 +7507,9 @@
       useEffect(() => {
         setFormData({
           STORE_NAME: settings.STORE_NAME || "MINUM.ES",
-          STORE_SLOGAN: settings.STORE_SLOGAN || "Segarnya Alami Tanpa Batas",
-          STORE_ADDRESS: settings.STORE_ADDRESS || "Cabang Utama Ruko Pahlawan",
-          STORE_FOOTER: settings.STORE_FOOTER || "Terima Kasih\nSilakan Datang Kembali!",
+          STORE_SLOGAN: settings.STORE_SLOGAN == null ? "Segarnya Alami Tanpa Batas" : settings.STORE_SLOGAN,
+          STORE_ADDRESS: settings.STORE_ADDRESS == null ? "Cabang Utama Ruko Pahlawan" : settings.STORE_ADDRESS,
+          STORE_FOOTER: settings.STORE_FOOTER == null ? "Terima Kasih\nSilakan Datang Kembali!" : settings.STORE_FOOTER,
           PAPER_SIZE: settings.PAPER_SIZE || "58mm",
           RECEIPT_FONT_SIZE: settings.RECEIPT_FONT_SIZE || "10",
           RECEIPT_LOGO_SIZE: settings.RECEIPT_LOGO_SIZE || "60",
