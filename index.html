@@ -8286,6 +8286,16 @@
       }, () => { setStale(true); buildFallbackStatus().then(fb => { setSt(prev => prev || fb); setLoading(false); refreshLocal(); }); }, skip);
       useEffect(() => { load(); const t = setInterval(refreshLocal, 4000); return () => clearInterval(t); }, []);
       useQueueWatcher(() => { refreshLocal(); load(true); });
+      // Selama belum ada jawaban segar dari server, coba lagi otomatis tiap 15 detik (layar terlihat saja),
+      // supaya banner "perkiraan" hilang sendiri begitu server menjawab, tanpa harus muat ulang manual.
+      const staleRef = useRef(true);
+      staleRef.current = stale;
+      useEffect(() => {
+        const t = setInterval(() => {
+          if (staleRef.current && document.visibilityState !== 'hidden') load(true);
+        }, 15000);
+        return () => clearInterval(t);
+      }, []);
       useEffect(() => { if (st && !st.record && !cashTouched && st.suggestedOpeningCash) setCash(String(st.suggestedOpeningCash)); }, [st]);
 
       const zeroSum = { count: 0, total: 0, cash: 0, qris: 0, byMethod: {} };
@@ -8424,7 +8434,7 @@
               <>
                 {useLocal && (stale || pend.sales > 0) && (
                   <div style={{ background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', borderRadius: 12, padding: '8px 12px', fontSize: 12, fontWeight: 600, marginBottom: 12 }}>
-                    <i className="fa-solid fa-wifi mr-1.5"></i>{stale ? 'Mode offline: rekap dihitung dari penjualan di tablet ini (perkiraan). Akan dicek ulang server saat online.' : pend.sales + ' transaksi belum terkirim; rekap memakai hitungan tablet ini.'}
+                    <i className="fa-solid fa-wifi mr-1.5"></i>{stale ? ((typeof navigator !== 'undefined' && navigator.onLine === false) ? 'Mode offline: rekap dihitung dari penjualan di tablet ini (perkiraan). Akan dicek ulang server saat online.' : 'Menunggu jawaban server. Sementara rekap dihitung dari penjualan di tablet ini (perkiraan) dan dicoba ulang otomatis.') : pend.sales + ' transaksi belum terkirim; rekap memakai hitungan tablet ini.'}
                   </div>
                 )}
                 {/* STATUS */}
