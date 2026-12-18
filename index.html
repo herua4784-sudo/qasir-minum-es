@@ -5877,8 +5877,16 @@
     // Koreksi Stok / Stok Terbuang (kind="koreksi"), supaya tiap menu punya riwayatnya sendiri.
     // ==========================================
     // Ringkasan rata-rata produksi batch per bahan olahan (khusus Owner dan Rekan Bisnis): acuan jumlah racikan per hari.
-    function BatchAverageCard({ branchId, ings, refreshKey }) {
+    function BatchAverageCard({ branchId, ings: ingsProp, refreshKey }) {
       const [days, setDays] = useState(7);
+      const [ingsOwn, setIngsOwn] = useState({});
+      useEffect(() => {
+        if (ingsProp) return;
+        cachedFetch('ingredients_' + branchId, () => runGoogleScript('getIngredients', branchId)).then(list => {
+          const m = {}; (list || []).forEach(i => { m[i.ID] = i; }); setIngsOwn(m);
+        }).catch(() => {});
+      }, [branchId, !!ingsProp]);
+      const ings = ingsProp || ingsOwn;
       const [data, setData] = useState(null);
       const [loading, setLoading] = useState(true);
       const [failed, setFailed] = useState(false);
@@ -6116,23 +6124,55 @@
     // Khusus lihat (Rekan Bisnis): hanya riwayat, tanpa formulir input. Memakai panel & simpanan
     // yang sama dengan Owner (tampil dulu dari simpanan, diperbarui di belakang).
     function ReadOnlyMovementHistoryView({ branch, kind, title, showAvg }) {
+      const [view, setView] = useState('utama');
+      const branchId = branch ? branch.ID : 'BR001';
       return (
         <div className="h-full overflow-y-auto">
           <div className="px-4 sm:px-6 pt-5">
             <h2 className="text-lg font-bold text-gray-800">{title}</h2>
             <p className="text-xs text-gray-400 mt-0.5">Hanya melihat riwayat. Pencatatan dilakukan oleh Owner / pegawai outlet.</p>
           </div>
-          <MovementHistoryPanel branch={branch} kind={kind} refreshKey={0} showAvg={!!showAvg} />
+          {showAvg && kind === 'batch' && <BatchViewSwitch view={view} onChange={setView} labelA="Riwayat Produksi Batch" labelB="Rata-rata Produksi Batch" />}
+          {showAvg && kind === 'batch' && view === 'rata'
+            ? <div className="px-4 sm:px-6 pt-5 pb-10 max-w-xl"><BatchAverageCard branchId={branchId} /></div>
+            : <MovementHistoryPanel branch={branch} kind={kind} refreshKey={0} />}
+        </div>
+      );
+    }
+
+    // Dua tombol pilihan (gaya sama seperti tab Bahan Baku & Resep): Produksi Batch / Rata-rata Produksi Batch.
+    function BatchViewSwitch({ view, onChange, labelA, labelB }) {
+      const btn = (id, label) => (
+        <button type="button" onClick={() => onChange(id)} className={`px-4 py-2 rounded-lg text-sm font-bold transition-all ${view === id ? 'bg-indigo-50 text-indigo-700' : 'text-gray-500 hover:bg-gray-50'}`}>{label}</button>
+      );
+      return (
+        <div className="px-4 sm:px-6 pt-5">
+          <div className="bg-white rounded-xl shadow-sm border p-1 flex w-fit flex-wrap">
+            {btn('utama', labelA)}
+            {btn('rata', labelB)}
+          </div>
         </div>
       );
     }
 
     function ProduceBatchView({ user, branch }) {
       const [histKey, setHistKey] = useState(0);
+      const [view, setView] = useState('utama');
+      const canAvg = !!user && (user.role === 'Owner' || user.role === 'Rekan Bisnis');
+      const branchId = branch ? branch.ID : 'BR001';
       return (
         <div className="h-full overflow-y-auto">
-          <ProduceBatchForm user={user} branch={branch} onDone={() => setHistKey(k => k + 1)} />
-          <MovementHistoryPanel branch={branch} kind="batch" refreshKey={histKey} canManage={!!user && user.role === 'Owner'} showAvg={!!user && (user.role === 'Owner' || user.role === 'Rekan Bisnis')} />
+          {canAvg && <BatchViewSwitch view={view} onChange={setView} labelA="Produksi Batch (Racikan)" labelB="Rata-rata Produksi Batch" />}
+          {(!canAvg || view === 'utama') ? (
+            <>
+              <ProduceBatchForm user={user} branch={branch} onDone={() => setHistKey(k => k + 1)} />
+              <MovementHistoryPanel branch={branch} kind="batch" refreshKey={histKey} canManage={!!user && user.role === 'Owner'} />
+            </>
+          ) : (
+            <div className="px-4 sm:px-6 pt-5 pb-10 max-w-xl">
+              <BatchAverageCard branchId={branchId} refreshKey={histKey} />
+            </div>
+          )}
         </div>
       );
     }
