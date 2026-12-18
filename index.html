@@ -3372,7 +3372,7 @@
               {keepAlive('produk-resep', <BahanBakuResepView branch={branch} readOnly={true} />)}
               {keepAlive('inventory-ringkasan', <InventoryOverviewView branch={branch} />)}
               {keepAlive('inventory-riwayat', <StockHistoryView branch={branch} />)}
-              {keepAlive('inventory-produksi', <ReadOnlyMovementHistoryView branch={branch} kind="batch" title="Riwayat Produksi Batch (Racikan)" />)}
+              {keepAlive('inventory-produksi', <ReadOnlyMovementHistoryView branch={branch} kind="batch" title="Riwayat Produksi Batch (Racikan)" showAvg={user.role === 'Rekan Bisnis'} />)}
               {keepAlive('inventory-koreksi', <ReadOnlyMovementHistoryView branch={branch} kind="koreksi" title="Riwayat Koreksi Stok & Stok Terbuang" />)}
               {keepAlive('inventory-laporan', <MaterialUsageReportView branch={branch} allowBranchFilter={false} />)}
               {keepAlive('absensi', <AttendanceHistoryView branch={branch} allowBranchFilter={false} settings={settings} readOnly={true} />)}
@@ -5876,7 +5876,68 @@
     // RIWAYAT PER MENU — dipakai di bawah form Produksi Batch (kind="batch") dan
     // Koreksi Stok / Stok Terbuang (kind="koreksi"), supaya tiap menu punya riwayatnya sendiri.
     // ==========================================
-    function MovementHistoryPanel({ branch, kind, refreshKey, wasteOnly, canManage }) {
+    // Ringkasan rata-rata produksi batch per bahan olahan (khusus Owner dan Rekan Bisnis): acuan jumlah racikan per hari.
+    function BatchAverageCard({ branchId, ings, refreshKey }) {
+      const [days, setDays] = useState(7);
+      const [data, setData] = useState(null);
+      const [loading, setLoading] = useState(true);
+      const [failed, setFailed] = useState(false);
+      const reqRef = useRef(0);
+      useEffect(() => {
+        const my = ++reqRef.current;
+        setLoading(true); setFailed(false);
+        swrFetch('batchavg:' + branchId + ':' + days, () => runGoogleScript('getBatchProductionStats', branchId, days), (d) => {
+          if (my !== reqRef.current) return;
+          setData(d); setLoading(false);
+        }, () => { if (my === reqRef.current) { setFailed(true); setLoading(false); } }, refreshKey > 0);
+      }, [branchId, days, refreshKey]);
+      const fmt = (q) => Number(q).toLocaleString('id-ID', { maximumFractionDigits: 1 });
+      const chip = (n) => (
+        <button key={n} type="button" onClick={() => setDays(n)} style={{ padding: '4px 12px', borderRadius: '999px', fontSize: '12px', fontWeight: 700, cursor: 'pointer', border: '1px solid ' + (days === n ? '#4f46e5' : '#e5e7eb'), background: days === n ? '#4f46e5' : '#fff', color: days === n ? '#fff' : '#4b5563' }}>{n} hari</button>
+      );
+      const items = (data && data.items) || [];
+      return (
+        <div className="mb-5">
+          <div className="flex items-center justify-between mb-2 flex-wrap gap-2">
+            <h3 className="font-bold text-gray-800"><i className="fa-solid fa-chart-simple text-indigo-500 mr-2"></i>Rata-rata Produksi Batch</h3>
+            <div className="flex gap-1.5">{[7, 14, 30].map(chip)}</div>
+          </div>
+          <p className="text-[11px] text-gray-500 mb-3">Acuan jumlah racikan yang perlu dibuat per hari di outlet ini. Dihitung dari {days} hari terakhir.</p>
+          {loading && !data ? <p className="text-center text-gray-400 text-sm py-4 bg-white border rounded-xl">Menghitung...</p>
+            : failed && !data ? <p className="text-center text-gray-400 text-sm py-4 bg-white border rounded-xl">Butuh koneksi internet untuk menghitung rata-rata.</p>
+            : items.length === 0 ? <p className="text-center text-gray-400 text-sm py-4 bg-white border rounded-xl">Belum ada produksi batch dalam {days} hari terakhir.</p>
+            : (
+              <div className="space-y-2">
+                {items.map(it => {
+                  const ing = ings[it.ingredientId] || {};
+                  const unit = ing.Unit || '';
+                  const yieldPer = Number(ing.Batch_Yield) || 0;
+                  return (
+                    <div key={it.ingredientId} className="bg-white rounded-xl border p-3">
+                      <p className="font-bold text-gray-800 text-sm mb-2">{ing.Name || it.ingredientId}</p>
+                      <div className="flex items-end justify-between gap-2 mb-2">
+                        <div>
+                          <p className="text-[11px] text-gray-500">Rata-rata per hari produksi</p>
+                          <p className="font-extrabold text-lg" style={{ color: '#4f46e5' }}>{fmt(it.avgPerActiveDay)} {unit}</p>
+                          {yieldPer > 0 && <p className="text-[11px] text-gray-500">sekitar {fmt(it.avgPerActiveDay / yieldPer)} resep per hari</p>}
+                        </div>
+                        <div className="text-right">
+                          <p className="text-[11px] text-gray-500">Rata-rata per batch</p>
+                          <p className="font-bold text-sm text-gray-800">{fmt(it.avgPerBatch)} {unit}</p>
+                          <p className="text-[11px] text-gray-400">{fmt(it.minQty)} sampai {fmt(it.maxQty)}</p>
+                        </div>
+                      </div>
+                      <p className="text-[11px] text-gray-500 border-t pt-2">{it.batches} kali produksi, {it.activeDays} dari {data.days} hari. Total {fmt(it.totalQty)} {unit}. Rata-rata semua hari: {fmt(it.avgPerCalendarDay)} {unit} per hari.</p>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+        </div>
+      );
+    }
+
+    function MovementHistoryPanel({ branch, kind, refreshKey, wasteOnly, canManage, showAvg }) {
       const branchId = branch ? branch.ID : 'BR001';
       const [moves, setMoves] = useState([]);
       const [ings, setIngs] = useState({});
@@ -6009,6 +6070,7 @@
 
       return (
         <div className="px-6 pb-10 max-w-xl">
+          {kind === 'batch' && showAvg && <BatchAverageCard branchId={branchId} ings={ings} refreshKey={refreshKey} />}
           <div className="flex items-center justify-between mb-2 border-t pt-5">
             <h3 className="font-bold text-gray-800"><i className="fa-solid fa-clock-rotate-left text-indigo-500 mr-2"></i>{kind === 'batch' ? 'Riwayat Produksi Batch' : (wasteOnly ? 'Riwayat Stok Terbuang' : 'Riwayat Koreksi & Stok Terbuang')}</h3>
             <button type="button" onClick={() => load(true)} className="text-xs font-bold text-indigo-600">Muat ulang</button>
@@ -6053,14 +6115,14 @@
 
     // Khusus lihat (Rekan Bisnis): hanya riwayat, tanpa formulir input. Memakai panel & simpanan
     // yang sama dengan Owner (tampil dulu dari simpanan, diperbarui di belakang).
-    function ReadOnlyMovementHistoryView({ branch, kind, title }) {
+    function ReadOnlyMovementHistoryView({ branch, kind, title, showAvg }) {
       return (
         <div className="h-full overflow-y-auto">
           <div className="px-4 sm:px-6 pt-5">
             <h2 className="text-lg font-bold text-gray-800">{title}</h2>
             <p className="text-xs text-gray-400 mt-0.5">Hanya melihat riwayat. Pencatatan dilakukan oleh Owner / pegawai outlet.</p>
           </div>
-          <MovementHistoryPanel branch={branch} kind={kind} refreshKey={0} />
+          <MovementHistoryPanel branch={branch} kind={kind} refreshKey={0} showAvg={!!showAvg} />
         </div>
       );
     }
@@ -6070,7 +6132,7 @@
       return (
         <div className="h-full overflow-y-auto">
           <ProduceBatchForm user={user} branch={branch} onDone={() => setHistKey(k => k + 1)} />
-          <MovementHistoryPanel branch={branch} kind="batch" refreshKey={histKey} canManage={!!user && user.role === 'Owner'} />
+          <MovementHistoryPanel branch={branch} kind="batch" refreshKey={histKey} canManage={!!user && user.role === 'Owner'} showAvg={!!user && (user.role === 'Owner' || user.role === 'Rekan Bisnis')} />
         </div>
       );
     }
