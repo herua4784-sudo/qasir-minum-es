@@ -1089,9 +1089,9 @@
     }
 
     // ==== FILTER PERIODE BERSAMA (dipakai Riwayat Transaksi & Laporan Analitik) ====
-    const PERIOD_FILTERS = ['Hari Ini', 'Kemarin', 'Minggu Ini', 'Bulan Ini', '1 Bulan', '2 Bulan', '3 Bulan', '1 Tahun', 'Pilih Tanggal'];
+    const PERIOD_FILTERS = ['Hari Ini', 'Kemarin', 'Bulan Ini', 'Bulan Lalu', '1 Bulan', '2 Bulan', '3 Bulan', '1 Tahun', 'Pilih Tanggal'];
     // Mengubah pilihan periode jadi {start, end, days}. Semua dihitung jam lokal perangkat.
-    // Minggu Ini = 7 hari terakhir (termasuk hari ini). Bulan Ini = tanggal 1 sampai hari ini.
+    // Bulan Ini = tanggal 1 sampai hari ini. Bulan Lalu = tanggal 1 sampai akhir bulan sebelumnya.
     // 1/2/3 Bulan & 1 Tahun = mundur sebanyak itu dari hari ini (mis. 1 Bulan pada 5 Nov = 6 Okt s/d 5 Nov).
     const resolvePeriodRange = (filter, startStr, endStr) => {
       const now = new Date();
@@ -1111,8 +1111,8 @@
       let start = today, end = endOfDay(today);
       switch (filter) {
         case 'Kemarin': start = addDays(today, -1); end = endOfDay(start); break;
-        case 'Minggu Ini': start = addDays(today, -6); break;
         case 'Bulan Ini': start = new Date(today.getFullYear(), today.getMonth(), 1); break;
+        case 'Bulan Lalu': start = new Date(today.getFullYear(), today.getMonth() - 1, 1); end = endOfDay(new Date(today.getFullYear(), today.getMonth(), 0)); break;
         case '1 Bulan': start = monthsBack(1); break;
         case '2 Bulan': start = monthsBack(2); break;
         case '3 Bulan': start = monthsBack(3); break;
