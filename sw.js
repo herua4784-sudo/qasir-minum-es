@@ -16,7 +16,7 @@
 
 // Naikkan angka versi ini SETIAP kali Index.html diperbarui, supaya tablet otomatis
 // mengunduh versi terbaru.
-const CACHE_NAME = 'qasir-minumes-v152';
+const CACHE_NAME = 'qasir-minumes-v153';
 
 // File milik aplikasi sendiri
 const APP_SHELL = [
