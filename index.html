@@ -5019,7 +5019,7 @@
       const [loading, setLoading] = useState(true);
       const [searchQuery, setSearchQuery] = useState('');
       const [modal, setModal] = useState({ isOpen: false, mode: 'add' });
-      const [formData, setFormData] = useState({ ID: '', Name: '', Unit: '', Stock: '', Min_Stock: '', Cost_Per_Unit: '', Purchase_Unit: '', Purchase_Conversion: '', Batch_Yield: '', Overhead_Cost_Per_Batch: '' });
+      const [formData, setFormData] = useState({ ID: '', Name: '', Unit: '', Stock: '', Min_Stock: '', Cost_Per_Unit: '', Purchase_Unit: '', Purchase_Conversion: '', Batch_Yield: '', Overhead_Cost_Per_Batch: '', No_Track: '' });
       // Kalkulator bantu saja (tidak disimpan ke database) — begitu diisi, otomatis
       // hitung & isi kolom Harga/Satuan, supaya Owner tidak perlu bagi manual sendiri.
       const [purchasePriceHelper, setPurchasePriceHelper] = useState('');
@@ -5034,7 +5034,7 @@
 
       const openModal = (mode, item = null) => {
         if (mode === 'edit' && item) setFormData({ ...item });
-        else setFormData({ ID: 'B' + new Date().getTime().toString().slice(-8), Name: '', Unit: '', Stock: '', Min_Stock: '', Cost_Per_Unit: '', Purchase_Unit: '', Purchase_Conversion: '', Batch_Yield: '', Overhead_Cost_Per_Batch: '' });
+        else setFormData({ ID: 'B' + new Date().getTime().toString().slice(-8), Name: '', Unit: '', Stock: '', Min_Stock: '', Cost_Per_Unit: '', Purchase_Unit: '', Purchase_Conversion: '', Batch_Yield: '', Overhead_Cost_Per_Batch: '', No_Track: '' });
         setPurchasePriceHelper('');
         setModal({ isOpen: true, mode });
       };
@@ -5127,6 +5127,11 @@
                       <DecimalInput maxDecimals={2} value={formData.Cost_Per_Unit} onChange={v => setFormData({...formData, Cost_Per_Unit: v})} className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none" placeholder="Rp" />
                     </div>
                   </div>
+
+                  <label className="flex items-start gap-2.5 cursor-pointer bg-sky-50/70 p-3 rounded-xl border border-sky-100">
+                    <input type="checkbox" checked={formData.No_Track === 'Ya'} onChange={e => setFormData({...formData, No_Track: e.target.checked ? 'Ya' : ''})} className="w-4 h-4 mt-0.5 flex-shrink-0" />
+                    <span className="text-sm text-gray-700"><b>Stok tidak dilacak</b><span className="block text-[11px] text-gray-500 mt-0.5">Centang untuk bahan yang dibeli langsung dan tidak pernah dicatat masuk (misal es batu). Harga tetap dihitung di modal, tapi stoknya tidak berkurang dan tidak pernah dianggap menipis.</span></span>
+                  </label>
 
                   <div className="bg-amber-50/60 p-3 rounded-xl border border-amber-100 space-y-3">
                     <p className="text-xs font-bold text-amber-700 uppercase tracking-wide">Konversi Satuan Beli (Opsional)</p>
@@ -5229,7 +5234,7 @@
                     <tr><td colSpan="6" className="p-12 text-center text-gray-400">Tidak ada bahan yang cocok dengan pencarian "{searchQuery}".</td></tr>
                   ) : (
                     displayedIngredients.map(ing => {
-                      const isLow = Number(ing.Stock) <= Number(ing.Min_Stock || 0);
+                      const isLow = !isNoTrack(ing) && Number(ing.Stock) <= Number(ing.Min_Stock || 0);
                       const fmt = (n) => Number(n || 0).toLocaleString('id-ID', { maximumFractionDigits: 2 });
                       return (
                         <tr key={ing.ID} className="border-b border-gray-50 hover:bg-slate-50">
@@ -5242,7 +5247,7 @@
                           </td>
                           <td className="p-4 text-gray-500">{ing.Unit}</td>
                           <td className="p-4">
-                            <span className={`font-bold ${isLow ? 'text-red-600' : 'text-gray-800'}`}>{fmt(ing.Stock)} {ing.Unit}</span>
+                            <span className={`font-bold ${isLow ? 'text-red-600' : 'text-gray-800'}`}>{isNoTrack(ing) ? 'Tidak dilacak' : fmt(ing.Stock) + ' ' + ing.Unit}</span>
                             {isLow && <span className="ml-2 bg-red-100 text-red-600 text-[10px] font-bold px-2 py-0.5 rounded-full">Menipis</span>}
                           </td>
                           <td className="p-4 text-gray-500">{fmt(ing.Min_Stock)} {ing.Unit}</td>
@@ -5288,7 +5293,7 @@
                     <tr><td colSpan="6" className="p-12 text-center text-gray-400">Tidak ada bahan yang cocok dengan pencarian "{searchQuery}".</td></tr>
                   ) : (
                     displayedIngredients.map(ing => {
-                      const isLow = Number(ing.Stock) <= Number(ing.Min_Stock || 0);
+                      const isLow = !isNoTrack(ing) && Number(ing.Stock) <= Number(ing.Min_Stock || 0);
                       const fmt = (n) => Number(n || 0).toLocaleString('id-ID', { maximumFractionDigits: 2 });
                       return (
                         <tr key={ing.ID} className="border-b border-gray-50 hover:bg-slate-50 align-top">
@@ -5301,7 +5306,7 @@
                           </td>
                           <td className="p-4 text-gray-500 break-words">{ing.Unit}</td>
                           <td className="p-4 break-words">
-                            <span className={`font-bold ${isLow ? 'text-red-600' : 'text-gray-800'}`}>{fmt(ing.Stock)} {ing.Unit}</span>
+                            <span className={`font-bold ${isLow ? 'text-red-600' : 'text-gray-800'}`}>{isNoTrack(ing) ? 'Tidak dilacak' : fmt(ing.Stock) + ' ' + ing.Unit}</span>
                             {isLow && <span className="block mt-1 bg-red-100 text-red-600 text-[10px] font-bold px-1.5 py-0.5 rounded-full w-fit">Menipis</span>}
                           </td>
                           <td className="p-4 text-gray-500 break-words">{fmt(ing.Min_Stock)} {ing.Unit}</td>
@@ -6475,10 +6480,10 @@
       };
       useEffect(() => { loadData(); }, [branchId]);
 
-      const lowStockCount = ingredients.filter(i => effStock(i) <= Number(i.Min_Stock || 0)).length;
+      const lowStockCount = ingredients.filter(i => !isNoTrack(i) && effStock(i) <= Number(i.Min_Stock || 0)).length;
       const searchQ = search.trim().toLowerCase();
-      const displayed = ingredients.filter(i => (!filterLow || effStock(i) <= Number(i.Min_Stock || 0)) && (!searchQ || String(i.Name || '').toLowerCase().includes(searchQ)));
-      const totalValue = ingredients.reduce((sum, i) => sum + (isAutoOlahan(i) ? 0 : Math.max(Number(i.Stock) || 0, 0) * Number(i.Cost_Per_Unit || 0)), 0);
+      const displayed = ingredients.filter(i => (!filterLow || (!isNoTrack(i) && effStock(i) <= Number(i.Min_Stock || 0))) && (!searchQ || String(i.Name || '').toLowerCase().includes(searchQ)));
+      const totalValue = ingredients.reduce((sum, i) => sum + (isAutoOlahan(i) || isNoTrack(i) ? 0 : Math.max(Number(i.Stock) || 0, 0) * Number(i.Cost_Per_Unit || 0)), 0);
 
       return (
         <div className="p-6 h-full overflow-y-auto">
@@ -6542,11 +6547,11 @@
                     <tr><td colSpan="6" className="p-12 text-center text-gray-400">Tidak ada data.</td></tr>
                   ) : (
                     displayed.map(ing => {
-                      const isLow = effStock(ing) <= Number(ing.Min_Stock || 0);
+                      const isLow = !isNoTrack(ing) && effStock(ing) <= Number(ing.Min_Stock || 0);
                       return (
                         <tr key={ing.ID} className="border-b border-gray-50 hover:bg-slate-50">
                           <td className="p-4 font-bold text-gray-800">{ing.Name}{isAutoOlahan(ing) && <span className="block text-[11px] font-semibold text-indigo-500">Racikan otomatis dari bahan mentah</span>}</td>
-                          <td className="p-4 font-bold">{fmtInt(effStock(ing))} {ing.Unit}</td>
+                          <td className="p-4 font-bold">{isNoTrack(ing) ? <span className="text-xs font-semibold text-gray-400">Tidak dilacak</span> : <>{fmtInt(effStock(ing))} {ing.Unit}</>}</td>
                           <td className="p-4 text-gray-500">{fmtInt(ing.Min_Stock || 0)} {ing.Unit}</td>
                           <td className="p-4 text-gray-500">Rp {Number(ing.Cost_Per_Unit || 0).toLocaleString('id-ID', { maximumFractionDigits: 2 })}</td>
                           <td className="p-4 font-bold text-emerald-700">{isAutoOlahan(ing) ? <span className="text-xs font-semibold text-gray-400">ikut bahan mentah</span> : 'Rp ' + fmtInt(Math.max(Number(ing.Stock) || 0, 0) * Number(ing.Cost_Per_Unit || 0))}</td>
@@ -6587,6 +6592,8 @@
     // simpanan lokal, dan catatan yang masih menunggu sinkron ikut diperhitungkan.
     // ==========================================
     // Stok yang ditampilkan: bahan olahan (racikan) otomatis = stok sendiri + yang bisa dibuat dari bahan mentah (Auto_Stock dari server).
+    // Bahan "stok tidak dilacak" (misal es batu yang dibeli langsung ke penjual): stok tidak dikurangi penjualan dan tidak dihitung menipis.
+    const isNoTrack = (ing) => !!ing && String(ing.No_Track || '') === 'Ya';
     const isAutoOlahan = (ing) => !!ing && ing.Auto_Stock !== undefined && ing.Auto_Stock !== null && ing.Auto_Stock !== '';
     const effStock = (ing) => isAutoOlahan(ing) ? Number(ing.Auto_Stock) : Number(ing.Stock);
     // Pembulatan penuh (tanpa angka di belakang koma) untuk layar Inventory milik Owner.
@@ -6861,7 +6868,7 @@
         const ing = ingredients.find(i => i.ID === item.args[0]);
         deltaMap[item.args[0]] = (deltaMap[item.args[0]] || 0) + convertPendingMovement(item, ing).signed;
       });
-      const rows = ingredients.map(ing => {
+      const rows = ingredients.filter(ing => !isNoTrack(ing)).map(ing => {
         const delta = (deltaMap[ing.ID] || 0) + ((pending.batchDelta || {})[ing.ID] || 0);
         const stock = Math.round(((effStock(ing) || 0) + delta) * 10000) / 10000;
         const min = Number(ing.Min_Stock) || 0;
