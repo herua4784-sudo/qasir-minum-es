@@ -10963,21 +10963,26 @@
       if (n === 0) return null;
       const totalQty = items.reduce((a, m) => a + m.qty, 0);
       const totalProfit = items.reduce((a, m) => a + m.profit, 0);
+      const totalRevenue = items.reduce((a, m) => a + (Number(m.revenue) || 0), 0);
       const popLimit = 0.7 * totalQty / n;
       const avgMargin = totalQty > 0 ? totalProfit / totalQty : 0;
+      // "Laba tebal" diukur dengan MARGIN % (laba dibagi omzet menu itu) dibanding margin % rata-rata outlet,
+      // supaya menu murah yang marginnya tinggi tidak dianggap tipis, dan menu mahal yang bahannya mahal tidak dianggap tebal.
+      const avgMarginPct = totalRevenue > 0 ? totalProfit / totalRevenue : 0;
       const out = { bintang: [], larisTipis: [], untungSepi: [], sepiTipis: [] };
       items.forEach(m => {
         const margin = m.profit / m.qty;
+        const marginPct = (Number(m.revenue) || 0) > 0 ? m.profit / m.revenue : 0;
         const laris = m.qty >= popLimit;
-        const tebal = margin >= avgMargin;
-        const row = { name: m.name, qty: m.qty, revenue: m.revenue, profit: m.profit, margin };
+        const tebal = marginPct >= avgMarginPct;
+        const row = { name: m.name, qty: m.qty, revenue: m.revenue, profit: m.profit, margin, marginPct };
         (laris ? (tebal ? out.bintang : out.larisTipis) : (tebal ? out.untungSepi : out.sepiTipis)).push(row);
       });
       out.bintang.sort((a, b) => b.profit - a.profit);
-      out.larisTipis.sort((a, b) => b.qty - a.qty);
-      out.untungSepi.sort((a, b) => b.margin - a.margin);
+      out.larisTipis.sort((a, b) => b.profit - a.profit);
+      out.untungSepi.sort((a, b) => b.marginPct - a.marginPct);
       out.sepiTipis.sort((a, b) => a.qty - b.qty);
-      return { groups: out, total: n, popLimit, avgMargin };
+      return { groups: out, total: n, popLimit, avgMargin, avgMarginPct };
     }
 
     function MenuCategoryPanel({ menuByBranch, branchList, branch, outletIds, productsByBranch, lastSale, histReady }) {
@@ -11013,7 +11018,7 @@
         : null;
       const defs = [
         { key: 'bintang', title: 'Menu Bintang', icon: 'fa-star', sub: 'Laris dan laba tebal', tip: 'Pertahankan. Jaga stok dan kualitasnya, jadikan menu andalan dan tawarkan lebih dulu ke pembeli.', bg: '#fffbeb', border: '#fcd34d', fg: '#b45309' },
-        { key: 'larisTipis', title: 'Laris Tapi Tipis', icon: 'fa-fire', sub: 'Laris, tapi laba per gelas kecil', tip: 'Laku tapi untungnya tipis. Pertimbangkan naikkan harga sedikit, cek takaran dan bahan termahal, atau dorong ukuran Jumbo.', bg: '#fff7ed', border: '#fdba74', fg: '#c2410c' },
+        { key: 'larisTipis', title: 'Laris Tapi Tipis', icon: 'fa-fire', sub: 'Laris, tapi margin kecil', tip: 'Laku tapi untungnya tipis. Pertimbangkan naikkan harga sedikit, cek takaran dan bahan termahal, atau dorong ukuran Jumbo.', bg: '#fff7ed', border: '#fdba74', fg: '#c2410c' },
         { key: 'untungSepi', title: 'Untung Tapi Sepi', icon: 'fa-gem', sub: 'Laba tebal, tapi kurang laku', tip: 'Untungnya bagus tapi jarang dibeli. Promosikan, jadikan rekomendasi kasir, atau buat paket bundling.', bg: '#eff6ff', border: '#93c5fd', fg: '#1d4ed8' },
         { key: 'sepiTipis', title: 'Sepi dan Tipis', icon: 'fa-hourglass-half', sub: 'Kurang laku dan laba kecil', tip: 'Perlu dievaluasi. Perbaiki resep atau harga, atau pertimbangkan dikeluarkan dari menu bila tetap sepi.', bg: '#f8fafc', border: '#cbd5e1', fg: '#475569' }
       ];
@@ -11036,7 +11041,7 @@
           <div className="p-4">
             {cls ? (
               <p className="text-xs text-gray-500 mb-3">
-                <b>{nameOf(cur)}</b>: {cls.total} menu terjual. Patokan outlet ini: <b>laris</b> bila terjual minimal {Math.ceil(cls.popLimit)} gelas, <b>laba tebal</b> bila laba kotor minimal {rp(cls.avgMargin)} per gelas (rata-rata outlet). Ukuran Medium dan Jumbo digabung per menu; menu yang tidak terjual di periode ini tidak ikut ke empat kategori ini (lihat kartu Tidak Laku di bawah).
+                <b>{nameOf(cur)}</b>: {cls.total} menu terjual. Patokan outlet ini: <b>laris</b> bila terjual minimal {Math.ceil(cls.popLimit)} gelas, <b>laba tebal</b> bila margin (laba dibagi omzet menu itu) minimal {(cls.avgMarginPct * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 })}% (rata-rata outlet; rata-rata laba {rp(cls.avgMargin)} per gelas). Ukuran Medium dan Jumbo digabung per menu; menu yang tidak terjual di periode ini tidak ikut ke empat kategori ini (lihat kartu Tidak Laku di bawah).
               </p>
             ) : (
               <p className="text-center text-gray-400 py-4 text-sm">Belum ada penjualan pada periode ini di {nameOf(cur)} untuk dikelompokkan ke empat kategori pertama.</p>
@@ -11064,13 +11069,14 @@
                         <p className="text-center text-gray-400 text-xs py-4">Tidak ada menu di kategori ini.</p>
                       ) : (
                         <table className="w-full text-left text-xs">
-                          <thead><tr className="text-gray-400"><th className="p-1.5 font-semibold">Menu</th><th className="p-1.5 font-semibold text-right">Terjual</th><th className="p-1.5 font-semibold text-right">Laba/gelas</th><th className="p-1.5 font-semibold text-right">Total laba</th></tr></thead>
+                          <thead><tr className="text-gray-400"><th className="p-1.5 font-semibold">Menu</th><th className="p-1.5 font-semibold text-right">Terjual</th><th className="p-1.5 font-semibold text-right">Laba/gelas</th><th className="p-1.5 font-semibold text-right">Margin</th><th className="p-1.5 font-semibold text-right">Total laba</th></tr></thead>
                           <tbody>
                             {shown.map(r => (
                               <tr key={r.name} className="border-t" style={{ borderColor: d.border }}>
                                 <td className="p-1.5 font-bold text-gray-800">{r.name}</td>
                                 <td className="p-1.5 text-right text-gray-700">{r.qty}</td>
                                 <td className="p-1.5 text-right text-gray-700">{rp(r.margin)}</td>
+                                <td className="p-1.5 text-right text-gray-700">{(r.marginPct * 100).toLocaleString('id-ID', { maximumFractionDigits: 0 })}%</td>
                                 <td className="p-1.5 text-right font-semibold" style={{ color: d.fg }}>{rp(r.profit)}</td>
                               </tr>
                             ))}
