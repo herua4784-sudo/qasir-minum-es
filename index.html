@@ -7064,6 +7064,15 @@
         ? Number(qty) * Number(selectedIngredient.Purchase_Conversion)
         : null;
 
+      // Pemeriksaan harga: tampilkan hitungan per satuan resep + total, dan peringatkan kalau harga
+      // berbeda jauh (>50%) dari harga sebelumnya (biasanya salah isi total/dus alih-alih per satuan beli).
+      const newBaseCost = (customPriceMode && Number(customPrice) > 0 && selectedIngredient)
+        ? Number(customPrice) / (hasPurchaseUnit ? Number(selectedIngredient.Purchase_Conversion) : 1) : null;
+      const oldBaseCost = selectedIngredient ? (Number(selectedIngredient.Cost_Per_Unit) || 0) : 0;
+      const priceRatio = (newBaseCost !== null && oldBaseCost > 0) ? newBaseCost / oldBaseCost : null;
+      const priceDrastic = priceRatio !== null && (priceRatio > 1.5 || priceRatio < 0.5);
+      const fmtRp = (n) => Number(n).toLocaleString('id-ID', { maximumFractionDigits: 2 });
+
       const handleSubmit = async (e) => {
         e.preventDefault();
         if (!ingredientId || !qty || Number(qty) <= 0) {
@@ -7074,6 +7083,18 @@
           notify.alert("Isi harga belinya, atau matikan centang \"Beli di luar gudang\" kalau memang tidak ada harga khusus.", "Data Belum Lengkap", "error");
           return;
         }
+        if (priceDrastic) {
+          notify.confirm(
+            `Harga per ${inputUnitLabel || 'satuan'} yang Anda isi: Rp ${fmtRp(customPrice)}.\nHarga sebelumnya: Rp ${fmtRp(oldBaseCost * (hasPurchaseUnit ? Number(selectedIngredient.Purchase_Conversion) : 1))} per ${inputUnitLabel || 'satuan'}.\n\nSelisihnya besar. Pastikan yang diisi adalah harga PER ${String(inputUnitLabel || 'satuan').toUpperCase()}, bukan harga total atau per dus.\n\nLanjut simpan dengan harga ini?`,
+            () => { doSubmit(); },
+            'Periksa Harga Dulu'
+          );
+          return;
+        }
+        await doSubmit();
+      };
+
+      const doSubmit = async () => {
         setSubmitting(true);
         try {
           const res = await runGoogleScript(
@@ -7185,6 +7206,13 @@
                   )}
                   {customPriceMode && (
                     <DecimalInput value={customPrice} onChange={v => setCustomPrice(v)} placeholder={`Harga per ${inputUnitLabel || 'satuan'} saat ini (Rp)`} className="w-full px-3 py-2.5 border rounded-lg text-sm mt-3" autoFocus={true} />
+                  )}
+                  {customPriceMode && newBaseCost !== null && (
+                    <div className={`mt-2 rounded-lg px-3 py-2 text-[11px] leading-relaxed border ${priceDrastic ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-gray-50 border-gray-200 text-gray-600'}`}>
+                      <div>= <b>Rp {fmtRp(newBaseCost)}</b> per {selectedIngredient.Unit}{oldBaseCost > 0 ? ` (harga lama Rp ${fmtRp(oldBaseCost)})` : ''}</div>
+                      {Number(qty) > 0 && <div>Total {fmtRp(qty)} {inputUnitLabel}: <b>Rp {fmtRp(Number(customPrice) * Number(qty))}</b></div>}
+                      {priceDrastic && <div className="font-bold mt-1"><i className="fa-solid fa-triangle-exclamation mr-1"></i>Harga {priceRatio > 1 ? 'naik' : 'turun'} drastis. Pastikan ini harga per {inputUnitLabel || 'satuan'}, bukan total atau per dus.</div>}
+                    </div>
                   )}
                   {customPriceMode && <p className="text-[11px] text-indigo-600 mt-2 leading-relaxed">Harga bahan di sistem otomatis diperbarui (rata-rata tertimbang dari stok lama dan barang baru), dan HPP produk ikut menyesuaikan. Kosongkan kalau harganya sama seperti biasa.</p>}
                 </div>
