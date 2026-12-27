@@ -6696,7 +6696,11 @@
       if (['kg', 'kilo', 'kilogram'].includes(x)) return 'kg';
       if (['ml', 'mililiter', 'milliliter', 'cc'].includes(x)) return 'ml';
       if (['l', 'lt', 'ltr', 'liter', 'litre'].includes(x)) return 'l';
-      if (['pcs', 'pc', 'biji', 'buah', 'butir'].includes(x)) return 'pcs';
+      if (['pcs', 'pc', 'biji', 'buah', 'bh', 'butir'].includes(x)) return 'pcs';
+      const sinonim = { bks: ['bks', 'bungkus', 'bgks', 'bngks', 'bkus'], btl: ['btl', 'botol'], klg: ['klg', 'kaleng'], ktk: ['ktk', 'kotak', 'box'],
+        sct: ['sct', 'sachet', 'saset', 'sachets'], dus: ['dus', 'ds', 'dos', 'karton'], psg: ['psg', 'pasang'], roll: ['roll', 'rol'],
+        tbg: ['tbg', 'tabung'], drg: ['drg', 'drigen', 'jerigen', 'jrg', 'jeriken'], ctk: ['ctk', 'ctik'], slop: ['slop', 'slof'], pak: ['pak', 'pack', 'pck'] };
+      for (const k in sinonim) { if (sinonim[k].includes(x)) return k; }
       return x;
     };
     const gdFaktor = (dari, ke) => {
