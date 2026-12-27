@@ -20,6 +20,21 @@
           html.has-status-bar .h-screen { height: calc(100vh - 34px) !important; }
           html.has-status-bar .min-h-screen { min-height: calc(100vh - 34px) !important; }
   </style>
+  <style>
+    /* Kelas tambahan untuk layar Pesan ke Gudang (tidak ada di Tailwind hasil kompilasi) */
+    .bg-indigo-50\/60{background-color:rgba(238,242,255,.6)}
+    .border-amber-300{border-color:#fcd34d}.border-amber-400{border-color:#fbbf24}
+    .disabled\:opacity-50:disabled{opacity:.5}
+    .divide-y>:not([hidden])~:not([hidden]){border-top:1px solid #e5e7eb}
+    .focus\:ring-indigo-200:focus{--tw-ring-color:rgb(199 210 254/1)}
+    .justify-end{justify-content:flex-end}
+    .max-h-72{max-height:18rem}
+    .min-w-\[160px\]{min-width:160px}
+    .text-amber-800{color:#92400e}
+    .w-12{width:3rem}
+    @media (min-width:640px){.sm\:col-span-1{grid-column:span 1/span 1}.sm\:col-span-3{grid-column:span 3/span 3}.sm\:col-span-4{grid-column:span 4/span 4}.sm\:grid-cols-12{grid-template-columns:repeat(12,minmax(0,1fr))}.sm\:w-80{width:20rem}}
+    @media (min-width:1024px){.lg\:col-span-2{grid-column:span 2/span 2}.lg\:sticky{position:sticky}.lg\:top-0{top:0}}
+  </style>
   <!-- React & ReactDOM -->
   <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
   <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
@@ -801,6 +816,7 @@
       copyRecipeData: ['getIngredients'],
       produceBatch: ['getIngredients'],
       recordStockMovement: ['getIngredients'],
+      terimaPesananGudang: ['getIngredients', 'getProducts'],
       deductStockForSale: ['getIngredients'],
       manageBranch: ['getBranches'],
       saveSetting: ['getSettings']
@@ -3409,7 +3425,7 @@
 
       const laporanTabs = ['keuangan', 'penjualan', 'tutup-outlet', 'bep'];
       const produkTabs = ['produk-katalog', 'produk-resep', 'kategori'];
-      const inventoryTabs = ['inventory-ringkasan', 'inventory-barang-masuk', 'inventory-hitung', 'inventory-catat', 'inventory-produksi', 'inventory-riwayat', 'inventory-laporan'];
+      const inventoryTabs = ['inventory-ringkasan', 'inventory-gudang', 'inventory-barang-masuk', 'inventory-hitung', 'inventory-catat', 'inventory-produksi', 'inventory-riwayat', 'inventory-laporan'];
       const pegawaiTabs = ['pegawai', 'absensi'];
       const [visitedTabs, setVisitedTabs] = useState(() => new Set(['laporan']));
       const goTo = (tab) => {
@@ -3525,6 +3541,7 @@
                   {inventoryOpen && (
                     <div className="ml-4 space-y-1 mt-1">
                       <MenuBtn icon="fa-clipboard-list" label="Ringkasan Stok" active={activeTab === 'inventory-ringkasan'} onClick={() => goTo('inventory-ringkasan')} dark small />
+                      <MenuBtn icon="fa-truck" label="Pesan ke Gudang" active={activeTab === 'inventory-gudang'} onClick={() => goTo('inventory-gudang')} dark small />
                       <MenuBtn icon="fa-dolly" label="Barang Masuk" active={activeTab === 'inventory-barang-masuk'} onClick={() => goTo('inventory-barang-masuk')} dark small />
                       {user.role === 'Owner' && <MenuBtn icon="fa-clipboard-check" label="Hitung Fisik" active={activeTab === 'inventory-hitung'} onClick={() => goTo('inventory-hitung')} dark small />}
                       <MenuBtn icon="fa-right-left" label="Koreksi Stok & Stok Terbuang" active={activeTab === 'inventory-catat'} onClick={() => goTo('inventory-catat')} dark small />
@@ -3574,6 +3591,7 @@
               {keepAlive('cabang', <BranchManagerView />)}
               {keepAlive('pemeliharaan', <DataMaintenanceView user={user} branch={branch} />)}
               {keepAlive('inventory-ringkasan', <InventoryOverviewView branch={branch} />)}
+              {keepAlive('inventory-gudang', <GudangView user={user} branch={branch} isManager={true} isOwner={user.role === 'Owner'} />)}
               {keepAlive('inventory-barang-masuk', <BarangMasukView user={user} branch={branch} />)}
               {user.role === 'Owner' && keepAlive('inventory-hitung', <StockCountView user={user} branch={branch} />)}
               {keepAlive('inventory-catat', <StockMovementFormView user={user} branch={branch} />)}
@@ -6629,8 +6647,9 @@
     }
 
     function BarangMasukMenuView({ user, branch }) {
-      const [tab, setTab] = useState('catat');
+      const [tab, setTab] = useState('gudang');
       const tabs = [
+        { id: 'gudang', icon: 'fa-truck', label: 'Pesan ke Gudang' },
         { id: 'catat', icon: 'fa-box-open', label: 'Barang Masuk' },
         { id: 'masak', icon: 'fa-fire-burner', label: 'Masak' },
         { id: 'terbuang', icon: 'fa-trash-can', label: 'Stok Terbuang' },
@@ -6651,6 +6670,9 @@
           </div>
           <div className="flex-1 min-h-0">
             {/* Form tetap "hidup" di belakang supaya isian yang belum selesai tidak hilang saat pindah tab */}
+            <div className="h-full" style={{ display: tab === 'gudang' ? 'block' : 'none' }}>
+              <GudangView user={user} branch={branch} isManager={false} isOwner={false} />
+            </div>
             <div className="h-full" style={{ display: tab === 'catat' ? 'block' : 'none' }}>
               <BarangMasukView user={user} branch={branch} />
             </div>
@@ -6659,6 +6681,464 @@
             {tab === 'riwayat' && <KasirStockHistoryView branch={branch} />}
             {tab === 'stok' && <OutletStockReportView branch={branch} />}
           </div>
+        </div>
+      );
+    }
+
+    // ==========================================
+    // PESAN KE GUDANG: pesan bahan ke aplikasi Gudang Minum.Es, terima kiriman (stok & HPP otomatis),
+    // dan (khusus Owner/pengelola) pengaturan hubungan ke Gudang serta pemetaan barang gudang -> bahan baku.
+    // Semua harga dihitung di server; layar karyawan tidak menampilkan harga gudang.
+    // ==========================================
+    const gdNormSat = (t) => {
+      const x = String(t || '').toLowerCase().replace(/[^a-z]/g, '');
+      if (['g', 'gr', 'grm', 'gram', 'grams'].includes(x)) return 'g';
+      if (['kg', 'kilo', 'kilogram'].includes(x)) return 'kg';
+      if (['ml', 'mililiter', 'milliliter', 'cc'].includes(x)) return 'ml';
+      if (['l', 'lt', 'ltr', 'liter', 'litre'].includes(x)) return 'l';
+      if (['pcs', 'pc', 'biji', 'buah', 'butir'].includes(x)) return 'pcs';
+      return x;
+    };
+    const gdFaktor = (dari, ke) => {
+      const a = gdNormSat(dari), b = gdNormSat(ke);
+      if (!a || !b) return 0;
+      if (a === b) return 1;
+      if (a === 'kg' && b === 'g') return 1000;
+      if (a === 'g' && b === 'kg') return 0.001;
+      if (a === 'l' && b === 'ml') return 1000;
+      if (a === 'ml' && b === 'l') return 0.001;
+      return 0;
+    };
+    const gdIsiSaran = (row, bahan) => {
+      if (!row || !bahan) return 0;
+      const f1 = gdFaktor(row.dasar, bahan.Unit);
+      if (f1 > 0 && Number(row.isiGudang) > 0) return Math.round(Number(row.isiGudang) * f1 * 1e6) / 1e6;
+      const f2 = gdFaktor(row.satuan, bahan.Unit);
+      if (f2 > 0) return f2;
+      if (bahan.Purchase_Unit && gdNormSat(bahan.Purchase_Unit) === gdNormSat(row.satuan) && Number(bahan.Purchase_Conversion) > 0) return Number(bahan.Purchase_Conversion);
+      return 0;
+    };
+    const gdAngka = (n) => Number(n || 0).toLocaleString('id-ID', { maximumFractionDigits: 3 });
+    const gdTgl = (t) => {
+      const m = String(t || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (!m) return t || '';
+      const bln = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+      return Number(m[3]) + ' ' + bln[Number(m[2]) - 1] + ' ' + m[1];
+    };
+    const gdPesanErr = (e) => {
+      const m = String((e && (e.message || e)) || '');
+      if (/Failed to fetch|NetworkError|Load failed|network/i.test(m)) return 'Tidak ada internet. Pesan ke Gudang dan terima kiriman memerlukan internet.';
+      return m.replace(/^Error:\s*/, '');
+    };
+
+    function GudangView({ user, branch, isManager, isOwner }) {
+      const eff = useEffectiveStaff(user, branch);
+      const notify = useNotification();
+      const branchId = branch ? branch.ID : 'BR001';
+      const staffName = eff.name || (user && user.name) || 'Kasir';
+      const [tab, setTab] = useState('pesan');
+      const [kat, setKat] = useState(null);
+      const [psn, setPsn] = useState(null);
+      const [loading, setLoading] = useState(true);
+      const [qty, setQty] = useState({});
+      const [cari, setCari] = useState('');
+      const [catatan, setCatatan] = useState('');
+      const [sending, setSending] = useState(false);
+      const [periksa, setPeriksa] = useState(null); // { no, rows: { baris: { terima, alasan } } }
+      const kirimRid = useRef('');
+      const terimaRid = useRef({});
+
+      const muat = (diam) => {
+        if (!diam) setLoading(true);
+        const aman = (p) => p.catch(e => ({ success: false, message: gdPesanErr(e) }));
+        return Promise.all([aman(runGoogleScript('getGudangKatalog', branchId)), aman(runGoogleScript('getPesananGudang', branchId))])
+          .then(([k, p]) => { setKat(k); setPsn(p); setLoading(false); });
+      };
+      useEffect(() => { setQty({}); setPeriksa(null); setCari(''); muat(); }, [branchId]);
+
+      const pesanan = (psn && psn.success && psn.pesanan) || [];
+      const perluTerima = pesanan.filter(p => p.status === 'Dikirim');
+      const disiapkan = pesanan.filter(p => p.status === 'Baru');
+      const selesai = pesanan.filter(p => p.status === 'Diterima').slice(0, 10);
+
+      const semuaBarang = React.useMemo(() => {
+        if (!kat || !kat.success) return [];
+        const g = (kat.barang || []).map(b => ({ ...b, kiriman: false }));
+        const k = (kat.kiriman || []).map(b => ({ nama: b.nama, satuan: b.satuan, kiriman: true, siap: true }));
+        return k.concat(g);
+      }, [kat]);
+      const dipilih = semuaBarang.filter(b => Number(qty[b.nama]) > 0);
+      const q = cari.trim().toLowerCase();
+      const tampil = semuaBarang.filter(b => !q || b.nama.toLowerCase().includes(q));
+
+      const ulangiTerakhir = () => {
+        const akhir = pesanan[0];
+        if (!akhir) return;
+        const baru = {};
+        akhir.items.forEach(i => { if (semuaBarang.some(b => b.nama === i.nama)) baru[i.nama] = i.qty; });
+        setQty(baru);
+        kirimRid.current = '';
+      };
+      const ubahQty = (nama, v) => { kirimRid.current = ''; setQty(prev => ({ ...prev, [nama]: v })); };
+
+      const kirim = () => {
+        if (!dipilih.length) { notify.alert('Isi jumlah minimal satu barang.', 'Pesanan Masih Kosong', 'error'); return; }
+        const daftar = dipilih.map(b => '• ' + b.nama + ': ' + gdAngka(qty[b.nama]) + ' ' + (b.satuan || '')).join('\n');
+        notify.confirm('Kirim pesanan ini ke gudang?\n\n' + daftar + (catatan.trim() ? '\n\nCatatan: ' + catatan.trim() : ''), async () => {
+          setSending(true);
+          if (!kirimRid.current) kirimRid.current = newRequestId();
+          try {
+            const items = dipilih.map(b => ({ nama: b.nama, qty: Number(qty[b.nama]), satuan: b.satuan || '' }));
+            const r = await runGoogleScript('kirimPesananGudang', branchId, staffName, items, catatan.trim(), kirimRid.current);
+            if (r && r.success) {
+              const kl = r.kiriman ? ' ' + r.kiriman + ' baris es batu/air dicatat untuk dicocokkan dengan tagihan penjual.' : '';
+              notify.alert(r.no ? 'Pesanan ' + r.no + ' (' + r.jumlah + ' barang) sudah masuk ke gudang.' + kl : 'Pesanan tercatat.' + kl, 'Pesanan Terkirim', 'success');
+              setQty({}); setCatatan(''); kirimRid.current = '';
+              muat(true);
+            } else notify.alert((r && r.message) || 'Pesanan gagal dikirim.', 'Gagal', 'error');
+          } catch (e) { notify.alert(gdPesanErr(e), 'Gagal', 'error'); }
+          setSending(false);
+        }, 'Kirim Pesanan');
+      };
+
+      const terima = async (p, rows) => {
+        const kunci = p.no + '|' + JSON.stringify(rows);
+        if (!terimaRid.current[kunci]) terimaRid.current[kunci] = newRequestId();
+        setSending(true);
+        try {
+          const r = await runGoogleScript('terimaPesananGudang', branchId, p.no, rows, staffName, terimaRid.current[kunci]);
+          if (r && r.success) {
+            invalidateCache('ingredients_' + branchId);
+            const masuk = (r.dicatat || []).length ? 'Stok bertambah: ' + r.dicatat.map(d => d.nama + ' ' + gdAngka(d.qty) + ' ' + (d.unit || '')).join(', ') + '.' : '';
+            const belum = (r.belumTerhubung || []).length ? '\n\nBelum terhubung ke bahan baku Qasir, stoknya belum bertambah: ' + r.belumTerhubung.map(x => x.trim()).join(', ') + '. Minta Owner menghubungkannya di tab Pengaturan, lalu catat lewat Barang Masuk.' : '';
+            notify.alert('Kiriman ' + p.no + ' diterima. ' + masuk + belum, 'Kiriman Diterima', belum ? 'info' : 'success');
+            setPeriksa(null);
+            muat(true);
+          } else notify.alert((r && r.message) || 'Gagal menyimpan penerimaan.', 'Gagal', 'error');
+        } catch (e) { notify.alert(gdPesanErr(e), 'Gagal', 'error'); }
+        setSending(false);
+      };
+      const semuaSesuai = (p) => {
+        notify.confirm('Semua barang kiriman ' + p.no + ' sudah diterima sesuai jumlah yang dikirim?', () => terima(p, []), 'Semua Sesuai');
+      };
+      const mulaiPeriksa = (p) => {
+        const rows = {};
+        p.items.forEach(i => { rows[i.baris] = { terima: i.kirim || 0, alasan: '' }; });
+        setPeriksa({ no: p.no, rows });
+      };
+      const simpanPeriksa = (p) => {
+        const rows = p.items.map(i => ({ baris: i.baris, terima: Number(periksa.rows[i.baris].terima) || 0, alasan: String(periksa.rows[i.baris].alasan || '').trim() }));
+        const beda = rows.filter((r, k) => Math.abs(r.terima - (p.items[k].kirim || 0)) > 1e-9);
+        const ringkas = beda.length ? beda.map(r => '• ' + p.items[r.baris].nama + ': dikirim ' + gdAngka(p.items[r.baris].kirim) + ', diterima ' + gdAngka(r.terima)).join('\n') : 'Semua sesuai jumlah kirim.';
+        notify.confirm('Simpan penerimaan ' + p.no + '?\n\n' + ringkas, () => terima(p, rows), 'Simpan Penerimaan');
+      };
+
+      const tabs = [
+        { id: 'pesan', icon: 'fa-cart-plus', label: 'Pesan' },
+        { id: 'datang', icon: 'fa-truck-ramp-box', label: 'Barang Datang' + (perluTerima.length ? ' (' + perluTerima.length + ')' : '') }
+      ].concat(isManager ? [{ id: 'atur', icon: 'fa-link', label: 'Pengaturan' }] : []);
+
+      const belumTerhubung = kat && !kat.success;
+
+      return (
+        <div className="p-4 sm:p-6 h-full overflow-y-auto">
+          <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-xl sm:text-2xl font-bold text-gray-800">Pesan ke Gudang</h2>
+              <p className="text-gray-500 text-sm mt-1">{kat && kat.outlet ? 'Outlet di gudang: ' + kat.outlet + '. ' : ''}Pesan bahan, lalu terima kirimannya di sini. Stok dan harga bahan bertambah otomatis.</p>
+            </div>
+            <button onClick={() => muat()} className="bg-white border rounded-xl px-4 py-2 text-sm font-bold text-gray-600 hover:bg-gray-50"><i className="fa-solid fa-rotate mr-1.5"></i>Muat Ulang</button>
+          </div>
+          <div className="bg-white rounded-xl shadow-sm border p-1 flex gap-1 overflow-x-auto max-w-full w-fit mb-4">
+            {tabs.map(t => (
+              <button key={t.id} onClick={() => setTab(t.id)} className={`px-3 sm:px-4 py-2 rounded-lg text-sm font-bold whitespace-nowrap ${tab === t.id ? 'bg-indigo-50 text-indigo-700' : 'text-gray-500 hover:bg-gray-100'}`}>
+                <i className={`fa-solid ${t.icon} mr-1.5`}></i>{t.label}
+              </button>
+            ))}
+          </div>
+
+          {tab === 'atur' && isManager && <GudangSettings branch={branch} isOwner={isOwner} onSaved={() => muat(true)} />}
+
+          {tab !== 'atur' && loading && <div className="text-center text-gray-400 py-16"><i className="fa-solid fa-spinner fa-spin text-2xl"></i><p className="mt-2 text-sm">Memuat data gudang…</p></div>}
+
+          {tab !== 'atur' && !loading && belumTerhubung && (
+            <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-xl p-4 text-sm">
+              <p className="font-bold mb-1">Belum bisa terhubung ke Gudang</p>
+              <p>{kat.message}</p>
+              {isManager && <button onClick={() => setTab('atur')} className="mt-3 bg-white border border-amber-300 rounded-lg px-3 py-1.5 font-bold">Buka Pengaturan</button>}
+            </div>
+          )}
+
+          {tab === 'pesan' && !loading && kat && kat.success && (
+            <div className="grid lg:grid-cols-3 gap-4 items-start">
+              <div className="lg:col-span-2 bg-white rounded-xl border shadow-sm">
+                <div className="p-3 border-b flex flex-wrap gap-2 items-center">
+                  <div className="relative flex-1 min-w-[180px]">
+                    <i className="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
+                    <input value={cari} onChange={e => setCari(e.target.value)} placeholder="Cari barang…" className="w-full pl-9 pr-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-200" />
+                  </div>
+                  {pesanan.length > 0 && <button onClick={ulangiTerakhir} className="border rounded-lg px-3 py-2 text-sm font-bold text-gray-600 hover:bg-gray-50"><i className="fa-solid fa-clone mr-1.5"></i>Ulangi Pesanan Terakhir</button>}
+                </div>
+                <div className="divide-y">
+                  {tampil.length === 0 && <p className="p-6 text-center text-sm text-gray-400">Tidak ada barang yang cocok.</p>}
+                  {tampil.map(b => (
+                    <div key={(b.kiriman ? 'k:' : 'g:') + b.nama} className={`flex items-center gap-3 px-3 py-2 ${Number(qty[b.nama]) > 0 ? 'bg-indigo-50/60' : ''}`}>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-bold text-gray-800 truncate">{b.nama}</p>
+                        {(b.kiriman || b.adaStok === false) && <p className="text-[11px] text-gray-500">
+                          {b.kiriman ? 'Diantar penjual langsung, dibayar Owner' : <span className="text-amber-600">Stok gudang habis, gudang akan mencarikan</span>}
+                        </p>}
+                      </div>
+                      <div className="w-24 flex-shrink-0"><DecimalInput value={qty[b.nama] === undefined ? '' : qty[b.nama]} onChange={v => ubahQty(b.nama, v)} placeholder="0" className="w-full border rounded-lg px-2 py-1.5 text-right text-sm outline-none focus:ring-2 focus:ring-indigo-200" /></div>
+                      <span className="w-12 text-xs text-gray-500 flex-shrink-0">{b.satuan || ''}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="bg-white rounded-xl border shadow-sm p-4 lg:sticky lg:top-0">
+                <h3 className="font-bold text-gray-800 mb-2">Daftar Pesanan ({dipilih.length})</h3>
+                {dipilih.length === 0 ? <p className="text-sm text-gray-400">Isi jumlah barang di sebelah kiri.</p> : (
+                  <ul className="text-sm space-y-1 mb-3 max-h-72 overflow-y-auto">
+                    {dipilih.map(b => (
+                      <li key={b.nama} className="flex justify-between gap-2"><span className="truncate">{b.nama}</span><span className="font-bold whitespace-nowrap">{gdAngka(qty[b.nama])} {b.satuan}</span></li>
+                    ))}
+                  </ul>
+                )}
+                <label className="text-xs font-bold text-gray-500">Catatan untuk gudang (opsional)</label>
+                <textarea value={catatan} onChange={e => setCatatan(e.target.value)} rows={2} className="w-full border rounded-lg px-3 py-2 text-sm mt-1 outline-none focus:ring-2 focus:ring-indigo-200" placeholder="Misalnya: es batu sisa 2 bks" />
+                <button onClick={kirim} disabled={sending || !dipilih.length} className="w-full mt-3 bg-indigo-600 text-white rounded-xl py-3 font-bold disabled:opacity-50">{sending ? 'Mengirim…' : 'Kirim Pesanan'}</button>
+                {disiapkan.length > 0 && (
+                  <div className="mt-4 border-t pt-3">
+                    <p className="text-xs font-bold text-gray-500 mb-1">Sedang disiapkan gudang</p>
+                    {disiapkan.map(p => <p key={p.no} className="text-xs text-gray-600">{p.no}, {gdTgl(p.tanggal)}, {p.items.length} barang</p>)}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {tab === 'datang' && !loading && kat && kat.success && (
+            <div className="space-y-4">
+              {!psn || !psn.success ? <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-xl p-4 text-sm">{psn && psn.message}</div> : <>
+                {perluTerima.length === 0 && <div className="bg-white border rounded-xl p-6 text-center text-sm text-gray-500">Belum ada kiriman dari gudang yang perlu diterima.{disiapkan.length ? ' ' + disiapkan.length + ' pesanan sedang disiapkan gudang.' : ''}</div>}
+                {perluTerima.map(p => {
+                  const sedangPeriksa = periksa && periksa.no === p.no;
+                  return (
+                    <div key={p.no} className="bg-white border-2 border-emerald-200 rounded-xl shadow-sm p-4">
+                      <div className="flex flex-wrap justify-between gap-2 items-start">
+                        <div>
+                          <p className="font-bold text-gray-800">Kiriman {p.no}</p>
+                          <p className="text-xs text-gray-500">Dipesan {gdTgl(p.tanggal)}, dikirim gudang {gdTgl(p.tanggalKirim)}</p>
+                        </div>
+                        {!sedangPeriksa && <div className="flex gap-2">
+                          <button onClick={() => mulaiPeriksa(p)} disabled={sending} className="border rounded-lg px-3 py-2 text-sm font-bold text-gray-700 hover:bg-gray-50">Ada yang Berbeda</button>
+                          <button onClick={() => semuaSesuai(p)} disabled={sending} className="bg-emerald-600 text-white rounded-lg px-4 py-2 text-sm font-bold disabled:opacity-50"><i className="fa-solid fa-check mr-1.5"></i>Semua Sesuai</button>
+                        </div>}
+                      </div>
+                      <div className="mt-3 divide-y border rounded-lg">
+                        {p.items.map(i => {
+                          const r = sedangPeriksa ? periksa.rows[i.baris] : null;
+                          const beda = r && Math.abs((Number(r.terima) || 0) - (i.kirim || 0)) > 1e-9;
+                          return (
+                            <div key={i.baris} className="px-3 py-2">
+                              <div className="flex items-center gap-3">
+                                <div className="flex-1 min-w-0">
+                                  <p className="text-sm font-bold text-gray-800 truncate">{i.nama}</p>
+                                  <p className="text-[11px] text-gray-500">Dipesan {gdAngka(i.qty)} {i.satuan}{(i.kirim || 0) < i.qty ? (i.kirim > 0 ? ', gudang hanya mengirim sebagian' : ', tidak dikirim gudang') : ''}</p>
+                                </div>
+                                <div className="text-right">
+                                  <p className="text-[11px] text-gray-500">Dikirim</p>
+                                  <p className="text-sm font-bold">{gdAngka(i.kirim || 0)} {i.satuan}</p>
+                                </div>
+                                {sedangPeriksa && <div className="w-28">
+                                  <p className="text-[11px] text-gray-500">Diterima</p>
+                                  <DecimalInput value={r.terima} onChange={v => setPeriksa(s => ({ ...s, rows: { ...s.rows, [i.baris]: { ...s.rows[i.baris], terima: v } } }))} className={`w-full border rounded-lg px-2 py-1 text-right text-sm ${beda ? 'border-amber-400 bg-amber-50' : ''}`} />
+                                </div>}
+                              </div>
+                              {beda && <input value={r.alasan} onChange={e => { const v = e.target.value; setPeriksa(s => ({ ...s, rows: { ...s.rows, [i.baris]: { ...s.rows[i.baris], alasan: v } } })); }} placeholder="Alasan selisih (opsional), misalnya: 1 kaleng penyok" className="mt-2 w-full border rounded-lg px-3 py-1.5 text-sm" />}
+                            </div>
+                          );
+                        })}
+                      </div>
+                      {sedangPeriksa && <div className="flex justify-end gap-2 mt-3">
+                        <button onClick={() => setPeriksa(null)} disabled={sending} className="border rounded-lg px-4 py-2 text-sm font-bold text-gray-600">Batal</button>
+                        <button onClick={() => simpanPeriksa(p)} disabled={sending} className="bg-indigo-600 text-white rounded-lg px-4 py-2 text-sm font-bold disabled:opacity-50">{sending ? 'Menyimpan…' : 'Simpan Penerimaan'}</button>
+                      </div>}
+                    </div>
+                  );
+                })}
+                {disiapkan.length > 0 && <div className="bg-white border rounded-xl p-4">
+                  <p className="font-bold text-gray-700 text-sm mb-2">Sedang disiapkan gudang</p>
+                  {disiapkan.map(p => <p key={p.no} className="text-sm text-gray-600">{p.no}, dipesan {gdTgl(p.tanggal)}, {p.items.length} barang</p>)}
+                </div>}
+                {selesai.length > 0 && <div className="bg-white border rounded-xl p-4">
+                  <p className="font-bold text-gray-700 text-sm mb-2">Sudah diterima (30 hari terakhir)</p>
+                  <div className="divide-y">
+                    {selesai.map(p => {
+                      const selisih = p.items.filter(i => i.terima !== null && Math.abs((i.terima || 0) - (i.kirim || 0)) > 1e-9);
+                      return <div key={p.no} className="py-2 text-sm">
+                        <span className="font-bold text-gray-700">{p.no}</span> <span className="text-gray-500">diterima {gdTgl(String(p.diterima || '').slice(0, 10))} {String(p.diterima || '').slice(11, 16)}</span>
+                        {selisih.length > 0 && <span className="ml-2 text-xs bg-amber-100 text-amber-700 rounded-full px-2 py-0.5 font-bold">{selisih.length} selisih</span>}
+                      </div>;
+                    })}
+                  </div>
+                </div>}
+              </>}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    function GudangSettings({ branch, isOwner, onSaved }) {
+      const notify = useNotification();
+      const branchId = branch ? branch.ID : 'BR001';
+      const [st, setSt] = useState(null);
+      const [url, setUrl] = useState('');
+      const [kunci, setKunci] = useState('');
+      const [hb, setHb] = useState(null);
+      const [ubah, setUbah] = useState({});
+      const [filter, setFilter] = useState('belum');
+      const [cari, setCari] = useState('');
+      const [busy, setBusy] = useState(false);
+
+      const muatStatus = () => runGoogleScript('getGudangStatus', branchId).then(s => { setSt(s); if (s && s.url) setUrl(prev => prev || s.url); return s; }).catch(e => setSt({ success: false, message: gdPesanErr(e) }));
+      const muatHubungan = () => runGoogleScript('getHubunganBahan', branchId).then(d => { setHb(d); setUbah({}); }).catch(e => setHb({ success: false, message: gdPesanErr(e) }));
+      useEffect(() => { setSt(null); setHb(null); muatStatus().then(s => { if (s && s.terhubung) muatHubungan(); }); }, [branchId]);
+
+      const simpanKoneksi = async () => {
+        setBusy(true);
+        try {
+          const r = await runGoogleScript('simpanGudangKoneksi', url.trim(), kunci.trim());
+          if (r && r.success) {
+            notify.alert('Qasir terhubung ke Gudang. ' + r.barang + ' barang gudang terbaca.', 'Terhubung', 'success');
+            setKunci('');
+            const s = await muatStatus();
+            if (s && s.terhubung) muatHubungan();
+            onSaved && onSaved();
+          } else notify.alert((r && r.message) || 'Gagal menyimpan.', 'Gagal', 'error');
+        } catch (e) { notify.alert(gdPesanErr(e), 'Gagal', 'error'); }
+        setBusy(false);
+      };
+      const simpanOutlet = async (val) => {
+        setBusy(true);
+        try {
+          const r = await runGoogleScript('simpanOutletGudang', branchId, val);
+          if (r && r.success) { await muatStatus(); onSaved && onSaved(); }
+          else notify.alert((r && r.message) || 'Gagal menyimpan.', 'Gagal', 'error');
+        } catch (e) { notify.alert(gdPesanErr(e), 'Gagal', 'error'); }
+        setBusy(false);
+      };
+
+      const bahanById = {};
+      ((hb && hb.bahan) || []).forEach(b => { bahanById[b.ID] = b; });
+      const efektif = (r) => {
+        const u = ubah[r.nama];
+        const ingredientId = u ? u.ingredientId : r.ingredientId;
+        const isi = u ? u.isi : (r.isi || '');
+        const bahan = bahanById[ingredientId];
+        const saran = gdIsiSaran(r, bahan);
+        const isiAkhir = Number(isi) > 0 ? Number(isi) : saran;
+        const status = ingredientId === '-' ? 'abai' : !bahan ? 'belum' : isiAkhir > 0 ? 'siap' : 'isi';
+        return { ingredientId, isi, bahan, saran, isiAkhir, status };
+      };
+      const rows = ((hb && hb.rows) || []).filter(r => {
+        const e = efektif(r);
+        if (filter === 'belum' && (e.status === 'siap' || e.status === 'abai') && !ubah[r.nama]) return false;
+        return !cari.trim() || r.nama.toLowerCase().includes(cari.trim().toLowerCase());
+      });
+      const jmlBelum = ((hb && hb.rows) || []).filter(r => { const s = efektif(r).status; return s === 'belum' || s === 'isi'; }).length;
+      const setUbahRow = (r, patch) => setUbah(prev => {
+        const cur = prev[r.nama] || { ingredientId: r.ingredientId, isi: r.otomatis ? '' : (r.isi || '') };
+        return { ...prev, [r.nama]: { ...cur, ...patch } };
+      });
+      const simpanHubungan = async () => {
+        const links = Object.keys(ubah).map(nama => ({ nama, ingredientId: ubah[nama].ingredientId || '', isi: Number(ubah[nama].isi) > 0 ? Number(ubah[nama].isi) : '' }));
+        if (!links.length) return;
+        setBusy(true);
+        try {
+          const r = await runGoogleScript('simpanHubunganBahan', branchId, links);
+          if (r && r.success) { await muatHubungan(); onSaved && onSaved(); notify.alert('Hubungan ' + links.length + ' barang disimpan.', 'Tersimpan', 'success'); }
+          else notify.alert((r && r.message) || 'Gagal menyimpan.', 'Gagal', 'error');
+        } catch (e) { notify.alert(gdPesanErr(e), 'Gagal', 'error'); }
+        setBusy(false);
+      };
+
+      if (!st) return <div className="text-center text-gray-400 py-16"><i className="fa-solid fa-spinner fa-spin text-2xl"></i></div>;
+      return (
+        <div className="space-y-4">
+          <div className="bg-white rounded-xl border shadow-sm p-4">
+            <h3 className="font-bold text-gray-800">Koneksi ke Aplikasi Gudang</h3>
+            <p className="text-sm mt-1">{st.terhubung ? <span className="text-emerald-700 font-bold"><i className="fa-solid fa-circle-check mr-1"></i>Terhubung</span> : <span className="text-amber-700 font-bold"><i className="fa-solid fa-circle-exclamation mr-1"></i>{st.url ? 'Belum bisa terhubung' : 'Belum diatur'}</span>}{st.message ? ' · ' + st.message : ''}</p>
+            {isOwner ? <>
+              <p className="text-xs text-gray-500 mt-2">Salin URL API dan kunci dari aplikasi Gudang: menu Pengaturan, kartu Hubungan dengan Qasir. Keduanya hanya disimpan di server, tidak di tablet.</p>
+              <div className="grid sm:grid-cols-2 gap-3 mt-3">
+                <div><label className="text-xs font-bold text-gray-500">URL API Gudang</label><input value={url} onChange={e => setUrl(e.target.value)} placeholder="https://script.google.com/macros/s/…/exec" className="w-full border rounded-lg px-3 py-2 text-sm mt-1" /></div>
+                <div><label className="text-xs font-bold text-gray-500">Kunci Qasir {st.adaKunci ? '(kosongkan jika tidak diganti)' : ''}</label><input type="password" autoComplete="new-password" value={kunci} onChange={e => setKunci(e.target.value)} placeholder={st.adaKunci ? '••••••••' : 'Tempel kunci dari Gudang'} className="w-full border rounded-lg px-3 py-2 text-sm mt-1" /></div>
+              </div>
+              <div className="flex justify-end mt-3"><button onClick={simpanKoneksi} disabled={busy || !url.trim() || (!kunci.trim() && !st.adaKunci)} className="bg-indigo-600 text-white rounded-lg px-4 py-2 text-sm font-bold disabled:opacity-50">{busy ? 'Menguji…' : 'Simpan dan Uji'}</button></div>
+            </> : <p className="text-xs text-gray-500 mt-2">Koneksi hanya bisa diubah Owner.</p>}
+          </div>
+
+          {st.terhubung && <div className="bg-white rounded-xl border shadow-sm p-4">
+            <h3 className="font-bold text-gray-800">Outlet di Gudang untuk {branch ? branch.Name : branchId}</h3>
+            <p className="text-xs text-gray-500 mt-1">Pesanan dari cabang ini masuk ke gudang atas nama outlet ini.{!st.outletDipilih && st.outlet ? ' Saat ini dipilih otomatis dari nama cabang.' : ''}</p>
+            <select value={st.outletDipilih || st.outlet || ''} disabled={!isOwner || busy} onChange={e => simpanOutlet(e.target.value)} className="mt-2 border rounded-lg px-3 py-2 text-sm w-full sm:w-80">
+              <option value="">Pilih outlet…</option>
+              {(st.daftarOutlet || []).map(o => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </div>}
+
+          {st.terhubung && <div className="bg-white rounded-xl border shadow-sm">
+            <div className="p-4 border-b">
+              <h3 className="font-bold text-gray-800">Hubungkan Barang Gudang ke Bahan Baku</h3>
+              <p className="text-xs text-gray-500 mt-1">Saat kiriman diterima, stok bahan baku yang dipilih bertambah sebanyak jumlah diterima × isi, dengan harga dari gudang. Barang yang namanya sama persis dihubungkan otomatis. Pilih Tidak dipakai untuk barang yang tidak pernah dipesan cabang ini.</p>
+              <div className="flex flex-wrap gap-2 mt-3 items-center">
+                <div className="bg-gray-100 rounded-lg p-1 flex">
+                  <button onClick={() => setFilter('belum')} className={`px-3 py-1 rounded-md text-xs font-bold ${filter === 'belum' ? 'bg-white shadow text-indigo-700' : 'text-gray-500'}`}>Belum siap ({jmlBelum})</button>
+                  <button onClick={() => setFilter('semua')} className={`px-3 py-1 rounded-md text-xs font-bold ${filter === 'semua' ? 'bg-white shadow text-indigo-700' : 'text-gray-500'}`}>Semua</button>
+                </div>
+                <input value={cari} onChange={e => setCari(e.target.value)} placeholder="Cari barang…" className="border rounded-lg px-3 py-1.5 text-sm flex-1 min-w-[160px]" />
+                <button onClick={simpanHubungan} disabled={busy || !Object.keys(ubah).length} className="bg-indigo-600 text-white rounded-lg px-4 py-2 text-sm font-bold disabled:opacity-50">{busy ? 'Menyimpan…' : 'Simpan' + (Object.keys(ubah).length ? ' (' + Object.keys(ubah).length + ')' : '')}</button>
+              </div>
+            </div>
+            {!hb ? <div className="p-6 text-center text-gray-400"><i className="fa-solid fa-spinner fa-spin"></i></div> : !hb.success ? <p className="p-4 text-sm text-amber-700">{hb.message}</p> : (
+              <div className="divide-y">
+                {rows.length === 0 && <p className="p-6 text-center text-sm text-gray-400">{filter === 'belum' ? 'Semua barang gudang sudah siap.' : 'Tidak ada barang yang cocok.'}</p>}
+                {rows.map(r => {
+                  const e = efektif(r);
+                  return (
+                    <div key={r.nama} className={`p-3 grid sm:grid-cols-12 gap-2 items-center ${ubah[r.nama] ? 'bg-indigo-50/60' : ''}`}>
+                      <div className="sm:col-span-4 min-w-0">
+                        <p className="text-sm font-bold text-gray-800 truncate">{r.nama}</p>
+                        <p className="text-[11px] text-gray-500">Satuan gudang: {r.satuan || '-'}</p>
+                      </div>
+                      <div className="sm:col-span-4">
+                        <select value={e.ingredientId || ''} onChange={ev => setUbahRow(r, { ingredientId: ev.target.value, isi: '' })} className="w-full border rounded-lg px-2 py-1.5 text-sm">
+                          <option value="">Belum dihubungkan</option>
+                          <option value="-">Tidak dipakai di cabang ini</option>
+                          {hb.bahan.map(b => <option key={b.ID} value={b.ID}>{b.Name} ({b.Unit})</option>)}
+                        </select>
+                      </div>
+                      <div className="sm:col-span-3 flex items-center gap-1 text-xs text-gray-600">
+                        {e.bahan ? <>
+                          <span className="whitespace-nowrap">1 {r.satuan || 'satuan'} =</span>
+                          <div className="w-24"><DecimalInput value={e.isi === '' ? '' : e.isi} onChange={v => setUbahRow(r, { ingredientId: e.ingredientId, isi: v })} placeholder={e.saran ? String(e.saran).replace('.', ',') : 'isi'} className="w-full border rounded-lg px-2 py-1 text-right text-sm" /></div>
+                          <span>{e.bahan.Unit}</span>
+                        </> : null}
+                      </div>
+                      <div className="sm:col-span-1 text-right">
+                        {e.status === 'siap' && <span className="text-[11px] bg-emerald-100 text-emerald-700 rounded-full px-2 py-0.5 font-bold">Siap</span>}
+                        {e.status === 'isi' && <span className="text-[11px] bg-amber-100 text-amber-700 rounded-full px-2 py-0.5 font-bold">Perlu isi</span>}
+                        {e.status === 'belum' && <span className="text-[11px] bg-gray-100 text-gray-500 rounded-full px-2 py-0.5 font-bold">Belum</span>}
+                        {e.status === 'abai' && <span className="text-[11px] bg-gray-100 text-gray-400 rounded-full px-2 py-0.5 font-bold">Dilewati</span>}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>}
         </div>
       );
     }
