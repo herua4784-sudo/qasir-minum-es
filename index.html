@@ -34,6 +34,11 @@
     .w-12{width:3rem}
     @media (min-width:640px){.sm\:col-span-1{grid-column:span 1/span 1}.sm\:col-span-3{grid-column:span 3/span 3}.sm\:col-span-4{grid-column:span 4/span 4}.sm\:grid-cols-12{grid-template-columns:repeat(12,minmax(0,1fr))}.sm\:w-80{width:20rem}}
     @media (min-width:1024px){.lg\:col-span-2{grid-column:span 2/span 2}.lg\:sticky{position:sticky}.lg\:top-0{top:0}}
+    .gd-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;align-items:start}
+    .gd-grid>*{min-width:0}
+    .gd-bar{position:sticky;bottom:0;z-index:20;display:flex}
+    .rounded-b-xl{border-bottom-left-radius:.75rem;border-bottom-right-radius:.75rem}
+    @media (min-width:1024px){.gd-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.gd-bar{display:none}}
   </style>
   <!-- React & ReactDOM -->
   <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
@@ -6751,6 +6756,7 @@
       const [periksa, setPeriksa] = useState(null); // { no, rows: { baris: { terima, alasan } } }
       const kirimRid = useRef('');
       const terimaRid = useRef({});
+      const ringkasRef = useRef(null);
 
       const muat = (diam) => {
         if (!diam) setLoading(true);
@@ -6874,34 +6880,43 @@
           )}
 
           {tab === 'pesan' && !loading && kat && kat.success && (
-            <div className="grid lg:grid-cols-3 gap-4 items-start">
+            <div className="gd-grid">
               <div className="lg:col-span-2 bg-white rounded-xl border shadow-sm">
                 <div className="p-3 border-b flex flex-wrap gap-2 items-center">
-                  <div className="relative flex-1 min-w-[180px]">
+                  <div className="relative flex-1 min-w-[160px]">
                     <i className="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
                     <input value={cari} onChange={e => setCari(e.target.value)} placeholder="Cari barang…" className="w-full pl-9 pr-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-200" />
                   </div>
-                  {pesanan.length > 0 && <button onClick={ulangiTerakhir} className="border rounded-lg px-3 py-2 text-sm font-bold text-gray-600 hover:bg-gray-50"><i className="fa-solid fa-clone mr-1.5"></i>Ulangi Pesanan Terakhir</button>}
+                  {pesanan.length > 0 && <button onClick={ulangiTerakhir} className="border rounded-lg px-3 py-2 text-sm font-bold text-gray-600 hover:bg-gray-50 whitespace-nowrap"><i className="fa-solid fa-clone mr-1.5"></i>Ulangi Pesanan Terakhir</button>}
                 </div>
                 <div className="divide-y">
                   {tampil.length === 0 && <p className="p-6 text-center text-sm text-gray-400">Tidak ada barang yang cocok.</p>}
                   {tampil.map(b => (
                     <div key={(b.kiriman ? 'k:' : 'g:') + b.nama} className={`flex items-center gap-3 px-3 py-2 ${Number(qty[b.nama]) > 0 ? 'bg-indigo-50/60' : ''}`}>
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-bold text-gray-800 truncate">{b.nama}</p>
+                        <p className="text-sm font-bold text-gray-800 break-words leading-tight">{b.nama}</p>
                         {(b.kiriman || b.adaStok === false) && <p className="text-[11px] text-gray-500">
                           {b.kiriman ? 'Diantar penjual langsung, dibayar Owner' : <span className="text-amber-600">Stok gudang habis, gudang akan mencarikan</span>}
                         </p>}
                       </div>
-                      <div className="w-24 flex-shrink-0"><DecimalInput value={qty[b.nama] === undefined ? '' : qty[b.nama]} onChange={v => ubahQty(b.nama, v)} placeholder="0" className="w-full border rounded-lg px-2 py-1.5 text-right text-sm outline-none focus:ring-2 focus:ring-indigo-200" /></div>
-                      <span className="w-12 text-xs text-gray-500 flex-shrink-0">{b.satuan || ''}</span>
+                      <div className="w-20 flex-shrink-0"><DecimalInput value={qty[b.nama] === undefined ? '' : qty[b.nama]} onChange={v => ubahQty(b.nama, v)} placeholder="0" className="w-full border rounded-lg px-2 py-1.5 text-right text-sm outline-none focus:ring-2 focus:ring-indigo-200" /></div>
+                      <span className="w-14 text-xs text-gray-500 flex-shrink-0 truncate">{b.satuan || ''}</span>
                     </div>
                   ))}
                 </div>
+                {dipilih.length > 0 && (
+                  <div className="gd-bar items-center gap-2 bg-white border-t px-3 py-2 rounded-b-xl" style={{ boxShadow: '0 -4px 12px rgba(0,0,0,.06)' }}>
+                    <button type="button" onClick={() => { const el = ringkasRef.current; if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} className="flex-1 min-w-0 text-left">
+                      <span className="block text-sm font-bold text-gray-800">{dipilih.length} barang dipesan</span>
+                      <span className="block text-[11px] text-indigo-600 font-bold">Lihat daftar dan catatan</span>
+                    </button>
+                    <button onClick={kirim} disabled={sending} className="bg-indigo-600 text-white rounded-xl px-4 py-2.5 text-sm font-bold disabled:opacity-50 whitespace-nowrap">{sending ? 'Mengirim…' : 'Kirim Pesanan'}</button>
+                  </div>
+                )}
               </div>
-              <div className="bg-white rounded-xl border shadow-sm p-4 lg:sticky lg:top-0">
+              <div ref={ringkasRef} className="bg-white rounded-xl border shadow-sm p-4 lg:sticky lg:top-0">
                 <h3 className="font-bold text-gray-800 mb-2">Daftar Pesanan ({dipilih.length})</h3>
-                {dipilih.length === 0 ? <p className="text-sm text-gray-400">Isi jumlah barang di sebelah kiri.</p> : (
+                {dipilih.length === 0 ? <p className="text-sm text-gray-400">Isi jumlah barang di daftar.</p> : (
                   <ul className="text-sm space-y-1 mb-3 max-h-72 overflow-y-auto">
                     {dipilih.map(b => (
                       <li key={b.nama} className="flex justify-between gap-2"><span className="truncate">{b.nama}</span><span className="font-bold whitespace-nowrap">{gdAngka(qty[b.nama])} {b.satuan}</span></li>
@@ -6947,7 +6962,7 @@
                             <div key={i.baris} className="px-3 py-2">
                               <div className="flex items-center gap-3">
                                 <div className="flex-1 min-w-0">
-                                  <p className="text-sm font-bold text-gray-800 truncate">{i.nama}</p>
+                                  <p className="text-sm font-bold text-gray-800 break-words leading-tight">{i.nama}</p>
                                   <p className="text-[11px] text-gray-500">Dipesan {gdAngka(i.qty)} {i.satuan}{(i.kirim || 0) < i.qty ? (i.kirim > 0 ? ', gudang hanya mengirim sebagian' : ', tidak dikirim gudang') : ''}</p>
                                 </div>
                                 <div className="text-right">
