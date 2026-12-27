@@ -33,6 +33,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.js"></script>
 
   <style>
+    .focus\:ring-emerald-500:focus{--tw-ring-color:rgb(16 185 129);box-shadow:0 0 0 2px rgb(16 185 129)}
     body { background-color: #f8fafc; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
     .loader { border: 4px solid #f3f3f3; border-top: 4px solid #4f46e5; border-radius: 50%; width: 24px; height: 24px; animation: spin 1s linear infinite; }
     @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
@@ -7410,7 +7411,7 @@
         return Object.keys(m).map(k => m[k]).filter(r => Math.abs(r.sum) > 1e-6).sort((a, b) => a.rp - b.rp);
       }, [history]);
 
-      const inputCls = 'w-full px-3 py-2 border rounded-lg text-sm text-right focus:ring-2 focus:ring-indigo-500 outline-none';
+      const inputCls = 'w-full px-3 py-2 border rounded-lg text-sm text-right focus:ring-2 focus:ring-emerald-500 outline-none';
 
       return (
         <div className="p-6 h-full overflow-y-auto">
@@ -7419,8 +7420,8 @@
             <p className="text-gray-500 text-sm mt-1">Hitung stok bahan di rak, isi jumlahnya, lalu aplikasi menyesuaikan stok dan mencatat selisihnya.</p>
           </div>
           <div className="flex gap-2 mb-4">
-            <button onClick={() => setTab('hitung')} className={`px-4 py-2 rounded-xl text-sm font-bold ${tab === 'hitung' ? 'bg-indigo-600 text-white' : 'bg-white border text-gray-600'}`}>Hitung</button>
-            <button onClick={() => setTab('riwayat')} className={`px-4 py-2 rounded-xl text-sm font-bold ${tab === 'riwayat' ? 'bg-indigo-600 text-white' : 'bg-white border text-gray-600'}`}>Riwayat</button>
+            <button onClick={() => setTab('hitung')} className={`px-4 py-2 rounded-xl text-sm font-bold ${tab === 'hitung' ? 'bg-emerald-600 text-white' : 'bg-white border text-gray-600'}`}>Hitung</button>
+            <button onClick={() => setTab('riwayat')} className={`px-4 py-2 rounded-xl text-sm font-bold ${tab === 'riwayat' ? 'bg-emerald-600 text-white' : 'bg-white border text-gray-600'}`}>Riwayat</button>
           </div>
 
           {tab === 'hitung' && !review && (
@@ -7430,7 +7431,7 @@
               </div>
               <div className="flex flex-wrap items-center gap-2 mb-3">
                 {[['prioritas', 'Prioritas'], ['semua', 'Semua'], ['terisi', 'Sudah diisi']].map(([k, l]) => (
-                  <button key={k} onClick={() => setFilter(k)} className={`px-3 py-1.5 rounded-full text-xs font-bold ${filter === k ? 'bg-indigo-600 text-white' : 'bg-white border text-gray-600'}`}>{l}</button>
+                  <button key={k} onClick={() => setFilter(k)} className={`px-3 py-1.5 rounded-full text-xs font-bold ${filter === k ? 'bg-emerald-600 text-white' : 'bg-white border text-gray-600'}`}>{l}</button>
                 ))}
                 <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari bahan..." className="px-3 py-1.5 border rounded-full text-sm flex-1 min-w-[140px]" />
                 <span className="text-xs font-bold text-gray-500">{filledCount} / {countable.length} terisi</span>
@@ -7441,7 +7442,7 @@
                 {shown.map(i => {
                   const r = rawOf(i.ID);
                   return (
-                    <div key={i.ID} className={`bg-white border rounded-xl p-3 ${isFilled(i) ? 'border-indigo-300' : ''}`}>
+                    <div key={i.ID} className={`bg-white border rounded-xl p-3 ${isFilled(i) ? 'border-emerald-300' : ''}`}>
                       <div className="font-bold text-gray-800 text-sm mb-2">{i.Name} <span className="text-xs font-normal text-gray-400">({i.Unit})</span></div>
                       <div className="flex gap-2 items-center">
                         {hasPU(i) && (
@@ -7454,14 +7455,14 @@
                           <DecimalInput value={r.b} onChange={v => setField(i.ID, 'b', v)} placeholder="0" className={inputCls} />
                           <div className="text-[11px] text-gray-400 mt-1 text-right">{hasPU(i) ? 'sisa (' + i.Unit + ')' : i.Unit}</div>
                         </div>
-                        {isFilled(i) && <div className="text-xs text-indigo-600 font-bold whitespace-nowrap">= {hfNum(physicalOf(i))} {i.Unit}</div>}
+                        {isFilled(i) && <div className="text-xs text-emerald-600 font-bold whitespace-nowrap">= {hfNum(physicalOf(i))} {i.Unit}</div>}
                       </div>
                     </div>
                   );
                 })}
               </div>
               <div className="sticky bottom-0 bg-gray-50 pt-3 pb-1 mt-4">
-                <button onClick={openReview} disabled={filledCount === 0} className="w-full bg-indigo-600 text-white font-bold py-3 rounded-xl disabled:opacity-40">Lihat Selisih ({filledCount} bahan)</button>
+                <button onClick={openReview} disabled={filledCount === 0} className="w-full bg-emerald-600 text-white font-bold py-3 rounded-xl disabled:opacity-40">Lihat Selisih ({filledCount} bahan)</button>
               </div>
             </div>
           )}
@@ -7490,7 +7491,7 @@
               </div>
               <div className="sticky bottom-0 bg-gray-50 pt-3 pb-1 mt-4 flex gap-2">
                 <button onClick={() => setReview(null)} disabled={saving} className="flex-1 bg-white border font-bold py-3 rounded-xl text-gray-600">Kembali</button>
-                <button onClick={trySave} disabled={saving} className="flex-[2] bg-indigo-600 text-white font-bold py-3 rounded-xl disabled:opacity-40">{saving ? 'Menyimpan...' : 'Simpan & Koreksi Stok'}</button>
+                <button onClick={trySave} disabled={saving} className="flex-[2] bg-emerald-600 text-white font-bold py-3 rounded-xl disabled:opacity-40">{saving ? 'Menyimpan...' : 'Simpan & Koreksi Stok'}</button>
               </div>
             </div>
           )}
