@@ -6647,12 +6647,12 @@
     }
 
     function BarangMasukMenuView({ user, branch }) {
-      const [tab, setTab] = useState('gudang');
+      const [tab, setTab] = useState('masak');
       const tabs = [
-        { id: 'gudang', icon: 'fa-truck', label: 'Pesan ke Gudang' },
-        { id: 'catat', icon: 'fa-box-open', label: 'Barang Masuk' },
         { id: 'masak', icon: 'fa-fire-burner', label: 'Masak' },
         { id: 'terbuang', icon: 'fa-trash-can', label: 'Stok Terbuang' },
+        { id: 'gudang', icon: 'fa-truck', label: 'Pesan ke Gudang' },
+        { id: 'catat', icon: 'fa-box-open', label: 'Barang Masuk' },
         { id: 'stok', icon: 'fa-warehouse', label: 'Stok Outlet' },
         { id: 'riwayat', icon: 'fa-clock-rotate-left', label: 'Riwayat' }
       ];
@@ -6849,7 +6849,7 @@
           <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-xl sm:text-2xl font-bold text-gray-800">Pesan ke Gudang</h2>
-              <p className="text-gray-500 text-sm mt-1">{kat && kat.outlet ? 'Outlet di gudang: ' + kat.outlet + '. ' : ''}Pesan bahan, lalu terima kirimannya di sini. Stok dan harga bahan bertambah otomatis.</p>
+              <p className="text-gray-500 text-sm mt-1">{kat && kat.outlet ? 'Outlet di gudang: ' + kat.outlet + '. ' : ''}Pesan bahan, lalu terima kirimannya di sini. {isManager ? 'Stok dan Harga/Satuan bahan diperbarui otomatis saat kiriman diterima.' : 'Stok bahan bertambah otomatis saat kiriman diterima.'}</p>
             </div>
             <button onClick={() => muat()} className="bg-white border rounded-xl px-4 py-2 text-sm font-bold text-gray-600 hover:bg-gray-50"><i className="fa-solid fa-rotate mr-1.5"></i>Muat Ulang</button>
           </div>
