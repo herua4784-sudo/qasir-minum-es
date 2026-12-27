@@ -3408,7 +3408,7 @@
 
       const laporanTabs = ['keuangan', 'penjualan', 'tutup-outlet', 'bep'];
       const produkTabs = ['produk-katalog', 'produk-resep', 'kategori'];
-      const inventoryTabs = ['inventory-ringkasan', 'inventory-barang-masuk', 'inventory-catat', 'inventory-produksi', 'inventory-riwayat', 'inventory-laporan'];
+      const inventoryTabs = ['inventory-ringkasan', 'inventory-barang-masuk', 'inventory-hitung', 'inventory-catat', 'inventory-produksi', 'inventory-riwayat', 'inventory-laporan'];
       const pegawaiTabs = ['pegawai', 'absensi'];
       const [visitedTabs, setVisitedTabs] = useState(() => new Set(['laporan']));
       const goTo = (tab) => {
@@ -3525,6 +3525,7 @@
                     <div className="ml-4 space-y-1 mt-1">
                       <MenuBtn icon="fa-clipboard-list" label="Ringkasan Stok" active={activeTab === 'inventory-ringkasan'} onClick={() => goTo('inventory-ringkasan')} dark small />
                       <MenuBtn icon="fa-dolly" label="Barang Masuk" active={activeTab === 'inventory-barang-masuk'} onClick={() => goTo('inventory-barang-masuk')} dark small />
+                      {user.role === 'Owner' && <MenuBtn icon="fa-clipboard-check" label="Hitung Fisik" active={activeTab === 'inventory-hitung'} onClick={() => goTo('inventory-hitung')} dark small />}
                       <MenuBtn icon="fa-right-left" label="Koreksi Stok & Stok Terbuang" active={activeTab === 'inventory-catat'} onClick={() => goTo('inventory-catat')} dark small />
                       <MenuBtn icon="fa-fire-burner" label="Produksi Batch (Masak)" active={activeTab === 'inventory-produksi'} onClick={() => goTo('inventory-produksi')} dark small />
                       <MenuBtn icon="fa-clock-rotate-left" label="Riwayat Pergerakan" active={activeTab === 'inventory-riwayat'} onClick={() => goTo('inventory-riwayat')} dark small />
@@ -3573,6 +3574,7 @@
               {keepAlive('pemeliharaan', <DataMaintenanceView user={user} branch={branch} />)}
               {keepAlive('inventory-ringkasan', <InventoryOverviewView branch={branch} />)}
               {keepAlive('inventory-barang-masuk', <BarangMasukView user={user} branch={branch} />)}
+              {user.role === 'Owner' && keepAlive('inventory-hitung', <StockCountView user={user} branch={branch} />)}
               {keepAlive('inventory-catat', <StockMovementFormView user={user} branch={branch} />)}
               {keepAlive('inventory-produksi', <ProduceBatchView user={user} branch={branch} />)}
               {keepAlive('inventory-riwayat', <StockHistoryView branch={branch} />)}
@@ -7276,6 +7278,271 @@
               </div>
             </div>
           </div>
+        </div>
+      );
+    }
+
+    // ==========================================
+    // HITUNG FISIK (khusus Owner): isi jumlah fisik bahan, aplikasi menghitung selisih
+    // dan membuat koreksi stok otomatis. Hasil tersimpan di sheet Stock_Opname.
+    // ==========================================
+    const HF_PRIORITY_WORDS = ['carnation', 'susu', 'creamer', 'gula', 'teh', 'tea', 'gelas', 'sedotan', 'sealer', 'plastik', 'tutup'];
+    const hfNum = (n, d) => Number(n || 0).toLocaleString('id-ID', { maximumFractionDigits: d === undefined ? 2 : d });
+    const hfRp = (n) => (Number(n) < 0 ? '-Rp ' : 'Rp ') + Math.abs(Math.round(Number(n) || 0)).toLocaleString('id-ID');
+    const hfLevel = (app, diff) => {
+      const base = Math.max(Math.abs(app), 1);
+      const pct = Math.abs(diff) / base * 100;
+      if (Math.abs(diff) < 1e-6) return { pct: 0, cls: 'bg-green-50 text-green-700', tag: 'Cocok' };
+      if (pct <= 5) return { pct, cls: 'bg-green-50 text-green-700', tag: 'Wajar' };
+      if (pct <= 10) return { pct, cls: 'bg-amber-50 text-amber-700', tag: 'Perhatikan' };
+      return { pct, cls: 'bg-red-50 text-red-700', tag: 'Periksa' };
+    };
+
+    function StockCountView({ user, branch }) {
+      const branchId = branch ? branch.ID : 'BR001';
+      const [tab, setTab] = useState('hitung');
+      const [ingredients, setIngredients] = useState([]);
+      const [loading, setLoading] = useState(true);
+      const [filter, setFilter] = useState('prioritas');
+      const [search, setSearch] = useState('');
+      const [inputs, setInputs] = useState({});
+      const [review, setReview] = useState(null);
+      const [saving, setSaving] = useState(false);
+      const [history, setHistory] = useState([]);
+      const [histLoading, setHistLoading] = useState(false);
+      const [openSession, setOpenSession] = useState('');
+
+      const loadIngredients = () => {
+        setLoading(true);
+        invalidateCache('ingredients_' + branchId);
+        return runGoogleScript('getIngredients', branchId)
+          .then(data => { setIngredients(Array.isArray(data) ? data : []); setLoading(false); return data; })
+          .catch(() => { setLoading(false); return null; });
+      };
+      const loadHistory = () => {
+        setHistLoading(true);
+        runGoogleScript('getStockCountHistory', branchId, 120)
+          .then(d => { setHistory(Array.isArray(d) ? d : []); setHistLoading(false); })
+          .catch(() => setHistLoading(false));
+      };
+      useEffect(() => { setInputs({}); setReview(null); loadIngredients(); }, [branchId]);
+      useEffect(() => { if (tab === 'riwayat') loadHistory(); }, [tab, branchId]);
+
+      const countable = React.useMemo(() => ingredients.filter(i => !isNoTrack(i) && !isAutoOlahan(i))
+        .sort((a, b) => String(a.Name || '').localeCompare(String(b.Name || ''))), [ingredients]);
+
+      const hasPU = (i) => !!i.Purchase_Unit && Number(i.Purchase_Conversion) > 0;
+      const rawOf = (id) => inputs[id] || { a: '', b: '' };
+      const isFilled = (i) => { const r = rawOf(i.ID); return (r.a !== '' && r.a !== undefined) || (r.b !== '' && r.b !== undefined); };
+      const physicalOf = (i) => {
+        const r = rawOf(i.ID);
+        return (Number(r.a) || 0) * (hasPU(i) ? Number(i.Purchase_Conversion) : 0) + (Number(r.b) || 0);
+      };
+      const setField = (id, field, v) => setInputs(prev => Object.assign({}, prev, { [id]: Object.assign({}, prev[id] || { a: '', b: '' }, { [field]: v }) }));
+
+      const isPriority = (i) => { const n = String(i.Name || '').toLowerCase(); return HF_PRIORITY_WORDS.some(w => n.indexOf(w) !== -1); };
+      const q = search.trim().toLowerCase();
+      const shown = countable.filter(i => {
+        if (q && String(i.Name || '').toLowerCase().indexOf(q) === -1) return false;
+        if (filter === 'prioritas') return isPriority(i) || isFilled(i);
+        if (filter === 'terisi') return isFilled(i);
+        return true;
+      });
+      const filledCount = countable.filter(isFilled).length;
+
+      const openReview = () => {
+        if (filledCount === 0) { notify.alert('Belum ada bahan yang diisi.', 'Hitung Fisik'); return; }
+        // Ambil stok terbaru dari server dulu supaya selisih dihitung terhadap angka paling baru.
+        loadIngredients().then(data => {
+          if (!data) { notify.alert('Gagal memuat stok terbaru. Periksa koneksi lalu coba lagi.', 'Hitung Fisik'); return; }
+          setReview(true);
+        });
+      };
+      const reviewRows = review ? countable.filter(isFilled).map(i => {
+        const app = Number(i.Stock) || 0;
+        const phys = physicalOf(i);
+        const diff = Math.round((phys - app) * 1e6) / 1e6;
+        return { i, app, phys, diff, rp: diff * (Number(i.Cost_Per_Unit) || 0), lv: hfLevel(app, diff) };
+      }) : [];
+      const totalRp = reviewRows.reduce((s, r) => s + r.rp, 0);
+      const diffCount = reviewRows.filter(r => Math.abs(r.diff) > 1e-6).length;
+
+      const doSave = () => {
+        const lines = reviewRows.map(r => ({ id: r.i.ID, physical: r.phys }));
+        const requestId = 'hf-' + Date.now() + '-' + Math.floor(Math.random() * 100000);
+        setSaving(true);
+        runGoogleScript('saveStockCount', branchId, lines, user.name, requestId).then(res => {
+          setSaving(false);
+          if (res && res.success) {
+            invalidateCache('ingredients_' + branchId);
+            setInputs({}); setReview(null);
+            loadIngredients();
+            notify.alert('Hitung fisik tersimpan.\n' + res.counted + ' bahan dihitung, ' + res.adjusted + ' bahan distok-koreksi.\nNilai selisih bersih: ' + hfRp(res.totalValue) + '.', 'Berhasil');
+          } else {
+            notify.alert((res && res.message) || 'Gagal menyimpan. Coba lagi.', 'Gagal');
+          }
+        }).catch(() => { setSaving(false); notify.alert('Gagal menyimpan. Periksa koneksi internet lalu coba lagi. Tidak ada data yang berubah.', 'Gagal'); });
+      };
+      const trySave = () => {
+        queueGetAllWrites().then(list => {
+          if (list && list.length > 0) { notify.alert('Masih ada ' + list.length + ' data di antrian sinkron. Tunggu sampai semuanya terkirim (cek bilah status di atas), lalu hitung ulang selisihnya.', 'Sinkronkan Dulu'); return; }
+          notify.confirm(
+            reviewRows.length + ' bahan akan disimpan. ' + diffCount + ' bahan stoknya disesuaikan ke jumlah fisik (nilai selisih bersih ' + hfRp(totalRp) + '). Lanjutkan?',
+            doSave, 'Simpan & Koreksi Stok');
+        }).catch(() => doSave());
+      };
+
+      // Riwayat: kelompokkan per sesi
+      const sessions = React.useMemo(() => {
+        const map = {}; const order = [];
+        history.forEach(h => {
+          if (!map[h.session]) { map[h.session] = { id: h.session, date: h.date, by: h.by, rows: [] }; order.push(h.session); }
+          map[h.session].rows.push(h);
+        });
+        return order.map(k => map[k]);
+      }, [history]);
+      const recap = React.useMemo(() => {
+        const m = {};
+        history.forEach(h => {
+          const r = m[h.id] || (m[h.id] = { name: h.name, unit: h.unit, n: 0, minus: 0, sum: 0, rp: 0 });
+          r.n++; if (h.diff < -1e-6) r.minus++; r.sum += h.diff; r.rp += h.diff * h.cost;
+        });
+        return Object.keys(m).map(k => m[k]).filter(r => Math.abs(r.sum) > 1e-6).sort((a, b) => a.rp - b.rp);
+      }, [history]);
+
+      const inputCls = 'w-full px-3 py-2 border rounded-lg text-sm text-right focus:ring-2 focus:ring-indigo-500 outline-none';
+
+      return (
+        <div className="p-6 h-full overflow-y-auto">
+          <div className="mb-4">
+            <h2 className="text-2xl font-bold text-gray-800">Hitung Fisik</h2>
+            <p className="text-gray-500 text-sm mt-1">Hitung stok bahan di rak, isi jumlahnya, lalu aplikasi menyesuaikan stok dan mencatat selisihnya.</p>
+          </div>
+          <div className="flex gap-2 mb-4">
+            <button onClick={() => setTab('hitung')} className={`px-4 py-2 rounded-xl text-sm font-bold ${tab === 'hitung' ? 'bg-indigo-600 text-white' : 'bg-white border text-gray-600'}`}>Hitung</button>
+            <button onClick={() => setTab('riwayat')} className={`px-4 py-2 rounded-xl text-sm font-bold ${tab === 'riwayat' ? 'bg-indigo-600 text-white' : 'bg-white border text-gray-600'}`}>Riwayat</button>
+          </div>
+
+          {tab === 'hitung' && !review && (
+            <div>
+              <div className="bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded-xl p-3 mb-4">
+                Isi hanya bahan yang sudah Anda hitung; bahan yang dikosongkan tidak diubah. Jumlah stok aplikasi sengaja disembunyikan sampai Anda menekan "Lihat Selisih".
+              </div>
+              <div className="flex flex-wrap items-center gap-2 mb-3">
+                {[['prioritas', 'Prioritas'], ['semua', 'Semua'], ['terisi', 'Sudah diisi']].map(([k, l]) => (
+                  <button key={k} onClick={() => setFilter(k)} className={`px-3 py-1.5 rounded-full text-xs font-bold ${filter === k ? 'bg-indigo-600 text-white' : 'bg-white border text-gray-600'}`}>{l}</button>
+                ))}
+                <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari bahan..." className="px-3 py-1.5 border rounded-full text-sm flex-1 min-w-[140px]" />
+                <span className="text-xs font-bold text-gray-500">{filledCount} / {countable.length} terisi</span>
+              </div>
+              {loading && <div className="text-center text-gray-400 py-10">Memuat bahan...</div>}
+              {!loading && shown.length === 0 && <div className="text-center text-gray-400 py-10">Tidak ada bahan pada tampilan ini.</div>}
+              <div className="space-y-2">
+                {shown.map(i => {
+                  const r = rawOf(i.ID);
+                  return (
+                    <div key={i.ID} className={`bg-white border rounded-xl p-3 ${isFilled(i) ? 'border-indigo-300' : ''}`}>
+                      <div className="font-bold text-gray-800 text-sm mb-2">{i.Name} <span className="text-xs font-normal text-gray-400">({i.Unit})</span></div>
+                      <div className="flex gap-2 items-center">
+                        {hasPU(i) && (
+                          <div className="flex-1">
+                            <DecimalInput value={r.a} onChange={v => setField(i.ID, 'a', v)} placeholder="0" className={inputCls} />
+                            <div className="text-[11px] text-gray-400 mt-1 text-right">{i.Purchase_Unit} utuh (@ {hfNum(i.Purchase_Conversion)} {i.Unit})</div>
+                          </div>
+                        )}
+                        <div className="flex-1">
+                          <DecimalInput value={r.b} onChange={v => setField(i.ID, 'b', v)} placeholder="0" className={inputCls} />
+                          <div className="text-[11px] text-gray-400 mt-1 text-right">{hasPU(i) ? 'sisa (' + i.Unit + ')' : i.Unit}</div>
+                        </div>
+                        {isFilled(i) && <div className="text-xs text-indigo-600 font-bold whitespace-nowrap">= {hfNum(physicalOf(i))} {i.Unit}</div>}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="sticky bottom-0 bg-gray-50 pt-3 pb-1 mt-4">
+                <button onClick={openReview} disabled={filledCount === 0} className="w-full bg-indigo-600 text-white font-bold py-3 rounded-xl disabled:opacity-40">Lihat Selisih ({filledCount} bahan)</button>
+              </div>
+            </div>
+          )}
+
+          {tab === 'hitung' && review && (
+            <div>
+              <div className="grid grid-cols-2 gap-3 mb-4">
+                <div className="bg-white border rounded-xl p-3"><div className="text-xs text-gray-500">Bahan berselisih</div><div className="text-xl font-bold">{diffCount} dari {reviewRows.length}</div></div>
+                <div className="bg-white border rounded-xl p-3"><div className="text-xs text-gray-500">Nilai selisih bersih</div><div className={`text-xl font-bold ${totalRp < 0 ? 'text-red-600' : 'text-green-600'}`}>{hfRp(totalRp)}</div></div>
+              </div>
+              <div className="text-xs text-gray-500 mb-2">Hijau: selisih sampai 5% (wajar). Kuning: 5–10%. Merah: lebih dari 10% (periksa penyebabnya).</div>
+              <div className="space-y-2">
+                {reviewRows.map(r => (
+                  <div key={r.i.ID} className={`rounded-xl p-3 border ${r.lv.cls}`}>
+                    <div className="flex justify-between items-start gap-2">
+                      <div className="font-bold text-sm">{r.i.Name}</div>
+                      <div className="text-xs font-bold">{r.lv.tag}{r.lv.pct > 0 ? ' · ' + hfNum(r.lv.pct, 1) + '%' : ''}</div>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 text-xs mt-2">
+                      <div><div className="opacity-70">Aplikasi</div><div className="font-bold">{hfNum(r.app)} {r.i.Unit}</div></div>
+                      <div><div className="opacity-70">Fisik</div><div className="font-bold">{hfNum(r.phys)} {r.i.Unit}</div></div>
+                      <div><div className="opacity-70">Selisih</div><div className="font-bold">{r.diff > 0 ? '+' : ''}{hfNum(r.diff)} ({hfRp(r.rp)})</div></div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="sticky bottom-0 bg-gray-50 pt-3 pb-1 mt-4 flex gap-2">
+                <button onClick={() => setReview(null)} disabled={saving} className="flex-1 bg-white border font-bold py-3 rounded-xl text-gray-600">Kembali</button>
+                <button onClick={trySave} disabled={saving} className="flex-[2] bg-indigo-600 text-white font-bold py-3 rounded-xl disabled:opacity-40">{saving ? 'Menyimpan...' : 'Simpan & Koreksi Stok'}</button>
+              </div>
+            </div>
+          )}
+
+          {tab === 'riwayat' && (
+            <div>
+              <div className="flex justify-end mb-2"><button onClick={loadHistory} className="bg-white border rounded-xl px-4 py-2 text-sm font-bold text-gray-600">Muat Ulang</button></div>
+              {histLoading && <div className="text-center text-gray-400 py-10">Memuat riwayat...</div>}
+              {!histLoading && sessions.length === 0 && <div className="text-center text-gray-400 py-10">Belum ada hitung fisik tersimpan.</div>}
+              <div className="space-y-2 mb-6">
+                {sessions.map(s => {
+                  const dc = s.rows.filter(r => Math.abs(r.diff) > 1e-6).length;
+                  const rp = s.rows.reduce((a, r) => a + r.diff * r.cost, 0);
+                  return (
+                    <div key={s.id} className="bg-white border rounded-xl">
+                      <button onClick={() => setOpenSession(openSession === s.id ? '' : s.id)} className="w-full text-left p-3 flex justify-between items-center gap-2">
+                        <div>
+                          <div className="font-bold text-sm text-gray-800">{s.date}</div>
+                          <div className="text-xs text-gray-500">{s.rows.length} bahan dihitung · {dc} berselisih · oleh {s.by || '-'}</div>
+                        </div>
+                        <div className={`text-sm font-bold ${rp < 0 ? 'text-red-600' : 'text-green-600'}`}>{hfRp(rp)}</div>
+                      </button>
+                      {openSession === s.id && (
+                        <div className="border-t px-3 py-2 space-y-1">
+                          {s.rows.map((r, k) => (
+                            <div key={k} className="flex justify-between text-xs gap-2">
+                              <span className="text-gray-700">{r.name}</span>
+                              <span className={Math.abs(r.diff) < 1e-6 ? 'text-gray-400' : (r.diff < 0 ? 'text-red-600' : 'text-green-600')}>{hfNum(r.app)} → {hfNum(r.physical)} {r.unit} ({r.diff > 0 ? '+' : ''}{hfNum(r.diff)})</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              {recap.length > 0 && (
+                <div>
+                  <h3 className="font-bold text-gray-800 mb-2">Rekap per Bahan (120 hari terakhir)</h3>
+                  <p className="text-xs text-gray-500 mb-2">Bahan yang selisihnya berulang kurang dari stok aplikasi menandakan resep terlalu kecil, ada yang terbuang, atau pembelian belum tercatat.</p>
+                  <div className="bg-white border rounded-xl divide-y">
+                    {recap.map((r, k) => (
+                      <div key={k} className="p-3 flex justify-between gap-2 text-sm">
+                        <div><div className="font-bold text-gray-800">{r.name}</div><div className="text-xs text-gray-500">{r.n}x dihitung · {r.minus}x kurang</div></div>
+                        <div className="text-right"><div className={`font-bold ${r.sum < 0 ? 'text-red-600' : 'text-green-600'}`}>{r.sum > 0 ? '+' : ''}{hfNum(r.sum)} {r.unit}</div><div className="text-xs text-gray-500">{hfRp(r.rp)}</div></div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       );
     }
