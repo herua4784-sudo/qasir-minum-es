@@ -9266,7 +9266,7 @@
       const useLocal = stale || pend.sales > 0 || !!pend.open || !!pend.close || pend.adds.length > 0;
       const sum = (useLocal && localSum) ? localSum : ((st && st.summary) || zeroSum);
       const fmtWhen = (item) => { const d = new Date(item.createdAt || Date.now()), p = (x) => String(x).padStart(2, '0'); return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); };
-      const drawerLabel = (it) => it.type === 'air' ? 'Beli Air' : it.type === 'gas' ? 'Beli Gas LPG 3kg' : (String(it.note || '').trim() || 'Pengeluaran lain');
+      const drawerLabel = (it) => it.type === 'air' ? 'Beli Air' : it.type === 'gas' ? 'Beli Gas LPG 3kg' : it.type === 'es' ? 'Beli Es Batu Biasa' : (String(it.note || '').trim() || 'Pengeluaran lain');
       // Belanja laci yang sudah tersimpan di server + yang masih menunggu sinkron (dibuat saat offline).
       const savedItems = (st && Array.isArray(st.drawerItems)) ? st.drawerItems : [];
       const pendAddItems = [];
@@ -9458,19 +9458,19 @@
                     <h3 className="font-bold text-gray-800 mb-1">Belanja dari Laci</h3>
                     <p className="text-[11px] text-gray-400 mb-3">Pakai uang laci untuk beli air, gas, dll.? Catat di sini, lalu tekan Simpan. Otomatis jadi Biaya Operasional dan mengurangi uang yang seharusnya ada di laci.</p>
                     <div className="flex flex-wrap gap-2 mb-2">
-                      {[['air', 'Beli Air', 'fa-droplet'], ['gas', 'Beli Gas LPG 3kg', 'fa-fire-flame-simple'], ['lain', 'Lainnya', 'fa-plus']].map(([t, l, ic]) => (
+                      {[['air', 'Beli Air', 'fa-droplet'], ['es', 'Beli Es Batu Biasa', 'fa-cube'], ['gas', 'Beli Gas LPG 3kg', 'fa-fire-flame-simple'], ['lain', 'Lainnya', 'fa-plus']].map(([t, l, ic]) => (
                         <button key={t} type="button" onClick={() => addItem(t)} style={{ border: '1px solid #c7d2fe', background: '#eef2ff', color: '#4338ca', fontWeight: 700, fontSize: 12, borderRadius: 10, padding: '8px 12px' }}><i className={'fa-solid ' + ic + ' mr-1'}></i>{l}</button>
                       ))}
                     </div>
                     {dItems.map((it, i) => (
                       <div key={i} style={{ background: '#f8fafc', border: '1px solid #e5e7eb', borderRadius: 12, padding: 10, marginBottom: 8 }}>
                         <div className="flex items-center justify-between mb-1">
-                          <span className="text-sm font-bold text-gray-700">{it.type === 'air' ? 'Beli Air' : it.type === 'gas' ? 'Beli Gas LPG 3kg' : 'Pengeluaran lain'}</span>
+                          <span className="text-sm font-bold text-gray-700">{it.type === 'air' ? 'Beli Air' : it.type === 'gas' ? 'Beli Gas LPG 3kg' : it.type === 'es' ? 'Beli Es Batu Biasa' : 'Pengeluaran lain'}</span>
                           <button type="button" onClick={() => setDItems(list => list.filter((_, k) => k !== i))} className="text-red-400 w-7 h-7" title="Hapus baris"><i className="fa-solid fa-xmark"></i></button>
                         </div>
                         <input type="text" inputMode="numeric" value={dotFmt(it.amount)} onChange={e => setItem(i, { amount: digitsOnly(e.target.value) })} placeholder="Jumlah (Rp)" style={{ ...inp, fontSize: 16 }} />
                         {it.amount !== '' && <p className="text-[11px] font-bold text-indigo-600 mt-1">{rpFmt(it.amount)}</p>}
-                        {(it.type === 'lain' || it.note) && <input type="text" value={it.note} onChange={e => setItem(i, { note: e.target.value })} placeholder={it.type === 'lain' ? 'Untuk apa? Misal: beli es batu' : 'Catatan (opsional)'} className="w-full px-3 py-2.5 border rounded-xl text-sm outline-none mt-2" />}
+                        {(it.type === 'lain' || it.note) && <input type="text" value={it.note} onChange={e => setItem(i, { note: e.target.value })} placeholder={it.type === 'lain' ? 'Untuk apa? Misal: beli sabun' : 'Catatan (opsional)'} className="w-full px-3 py-2.5 border rounded-xl text-sm outline-none mt-2" />}
                       </div>
                     ))}
                     {dItems.length > 0 && (
@@ -9658,7 +9658,7 @@
             const itemsTotal = edit.items.reduce((a, it) => a + (Number(it.amount) || 0), 0);
             const expLive = edit.touched ? (Number(edit.r.Opening_Cash) || 0) + (Number(edit.r.Cash_Sales) || 0) - itemsTotal : exp;
             const setItems = (fn) => setEdit(e => ({ ...e, touched: true, items: fn(e.items) }));
-            const addIt = (type) => setItems(a => a.concat([{ type, label: type === 'air' ? 'Beli Air' : type === 'gas' ? 'Beli Gas LPG 3kg' : '', note: '', amount: '' }]));
+            const addIt = (type) => setItems(a => a.concat([{ type, label: type === 'air' ? 'Beli Air' : type === 'gas' ? 'Beli Gas LPG 3kg' : type === 'es' ? 'Beli Es Batu Biasa' : '', note: '', amount: '' }]));
             const inp2 = { width: '100%', padding: '10px 12px', border: '1px solid #e5e7eb', borderRadius: 12, fontSize: 16, fontWeight: 700 };
             return (
               <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 60, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
@@ -9683,7 +9683,7 @@
                       </div>
                     ))}
                     <div className="flex gap-1.5 flex-wrap mt-1">
-                      {[['air', '+ Beli Air'], ['gas', '+ Beli Gas LPG 3kg'], ['lain', '+ Lainnya']].map(([t, l]) => <button key={t} onClick={() => addIt(t)} className="text-[11px] font-bold px-2.5 py-1 rounded-lg" style={{ background: '#eef2ff', color: '#4338ca' }}>{l}</button>)}
+                      {[['air', '+ Beli Air'], ['es', '+ Beli Es Batu Biasa'], ['gas', '+ Beli Gas LPG 3kg'], ['lain', '+ Lainnya']].map(([t, l]) => <button key={t} onClick={() => addIt(t)} className="text-[11px] font-bold px-2.5 py-1 rounded-lg" style={{ background: '#eef2ff', color: '#4338ca' }}>{l}</button>)}
                     </div>
                     {edit.touched && <p className="text-[11px] text-gray-500 mt-1">Biaya Operasional dari belanja ini ikut diperbarui saat disimpan.</p>}
                   </div>
