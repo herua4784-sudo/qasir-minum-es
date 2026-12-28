@@ -6821,8 +6821,9 @@
           if (r && r.success) {
             invalidateCache('ingredients_' + branchId);
             const masuk = (r.dicatat || []).length ? 'Stok bertambah: ' + r.dicatat.map(d => d.nama + ' ' + gdAngka(d.qty) + ' ' + (d.unit || '')).join(', ') + '.' : '';
+            const by = (r.biaya || []).length ? (masuk ? ' ' : '') + 'Dicatat sebagai biaya perlengkapan: ' + r.biaya.map(b => b.nama + ' ' + gdAngka(b.qty) + ' ' + (b.satuan || '')).join(', ') + '.' : '';
             const belum = (r.belumTerhubung || []).length ? '\n\nBelum terhubung ke bahan baku Qasir, stoknya belum bertambah: ' + r.belumTerhubung.map(x => x.trim()).join(', ') + '. Minta Owner menghubungkannya di tab Pengaturan, lalu catat lewat Barang Masuk.' : '';
-            notify.alert('Kiriman ' + p.no + ' diterima. ' + masuk + belum, 'Kiriman Diterima', belum ? 'info' : 'success');
+            notify.alert('Kiriman ' + p.no + ' diterima. ' + masuk + by + belum, 'Kiriman Diterima', belum ? 'info' : 'success');
             setPeriksa(null);
             muat(true);
           } else notify.alert((r && r.message) || 'Gagal menyimpan penerimaan.', 'Gagal', 'error');
@@ -7080,12 +7081,12 @@
         const bahan = bahanById[ingredientId];
         const saran = gdIsiSaran(r, bahan);
         const isiAkhir = Number(isi) > 0 ? Number(isi) : saran;
-        const status = ingredientId === '-' ? 'abai' : !bahan ? 'belum' : isiAkhir > 0 ? 'siap' : 'isi';
+        const status = ingredientId === '-' ? 'abai' : ingredientId === 'BIAYA' ? 'biaya' : !bahan ? 'belum' : isiAkhir > 0 ? 'siap' : 'isi';
         return { ingredientId, isi, bahan, saran, isiAkhir, status };
       };
       const rows = ((hb && hb.rows) || []).filter(r => {
         const e = efektif(r);
-        if (filter === 'belum' && (e.status === 'siap' || e.status === 'abai') && !ubah[r.nama]) return false;
+        if (filter === 'belum' && (e.status === 'siap' || e.status === 'abai' || e.status === 'biaya') && !ubah[r.nama]) return false;
         return !cari.trim() || r.nama.toLowerCase().includes(cari.trim().toLowerCase());
       });
       const jmlBelum = ((hb && hb.rows) || []).filter(r => { const s = efektif(r).status; return s === 'belum' || s === 'isi'; }).length;
@@ -7133,7 +7134,7 @@
           {st.terhubung && <div className="bg-white rounded-xl border shadow-sm">
             <div className="p-4 border-b">
               <h3 className="font-bold text-gray-800">Hubungkan Barang Gudang ke Bahan Baku</h3>
-              <p className="text-xs text-gray-500 mt-1">Saat kiriman diterima, stok bahan baku yang dipilih bertambah sebanyak jumlah diterima × isi, dengan harga dari gudang. Barang yang namanya sama persis dihubungkan otomatis. Pilih Tidak dipakai untuk barang yang tidak pernah dipesan cabang ini.</p>
+              <p className="text-xs text-gray-500 mt-1">Saat kiriman diterima, stok bahan baku yang dipilih bertambah sebanyak jumlah diterima × isi, dengan harga dari gudang. Barang yang namanya sama persis dihubungkan otomatis. Pilih Biaya Perlengkapan untuk barang yang tidak masuk resep, seperti sabun, tisu, atau kantong sampah; nilainya dicatat sebagai pengeluaran kategori Perlengkapan saat kiriman diterima. Pilih Tidak dipakai untuk barang yang tidak pernah dipesan cabang ini.</p>
               <div className="flex flex-wrap gap-2 mt-3 items-center">
                 <div className="bg-gray-100 rounded-lg p-1 flex">
                   <button onClick={() => setFilter('belum')} className={`px-3 py-1 rounded-md text-xs font-bold ${filter === 'belum' ? 'bg-white shadow text-indigo-700' : 'text-gray-500'}`}>Belum siap ({jmlBelum})</button>
@@ -7157,12 +7158,13 @@
                       <div className="sm:col-span-4">
                         <select value={e.ingredientId || ''} onChange={ev => setUbahRow(r, { ingredientId: ev.target.value, isi: '' })} className="w-full border rounded-lg px-2 py-1.5 text-sm">
                           <option value="">Belum dihubungkan</option>
+                          <option value="BIAYA">Biaya Perlengkapan (bukan bahan resep)</option>
                           <option value="-">Tidak dipakai di cabang ini</option>
                           {hb.bahan.map(b => <option key={b.ID} value={b.ID}>{b.Name} ({b.Unit})</option>)}
                         </select>
                       </div>
                       <div className="sm:col-span-3 flex items-center gap-1 text-xs text-gray-600">
-                        {e.bahan ? <>
+                        {e.status === 'biaya' ? <span className="text-gray-500">Dicatat sebagai pengeluaran, tidak menambah stok</span> : e.bahan ? <>
                           <span className="whitespace-nowrap">1 {r.satuan || 'satuan'} =</span>
                           <div className="w-24"><DecimalInput value={e.isi === '' ? '' : e.isi} onChange={v => setUbahRow(r, { ingredientId: e.ingredientId, isi: v })} placeholder={e.saran ? String(e.saran).replace('.', ',') : 'isi'} className="w-full border rounded-lg px-2 py-1 text-right text-sm" /></div>
                           <span>{e.bahan.Unit}</span>
@@ -7172,6 +7174,7 @@
                         {e.status === 'siap' && <span className="text-[11px] bg-emerald-100 text-emerald-700 rounded-full px-2 py-0.5 font-bold">Siap</span>}
                         {e.status === 'isi' && <span className="text-[11px] bg-amber-100 text-amber-700 rounded-full px-2 py-0.5 font-bold">Perlu isi</span>}
                         {e.status === 'belum' && <span className="text-[11px] bg-gray-100 text-gray-500 rounded-full px-2 py-0.5 font-bold">Belum</span>}
+                        {e.status === 'biaya' && <span className="text-[11px] bg-sky-100 text-sky-700 rounded-full px-2 py-0.5 font-bold">Biaya</span>}
                         {e.status === 'abai' && <span className="text-[11px] bg-gray-100 text-gray-400 rounded-full px-2 py-0.5 font-bold">Dilewati</span>}
                       </div>
                     </div>
