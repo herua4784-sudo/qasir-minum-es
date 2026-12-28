@@ -6897,7 +6897,7 @@
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-bold text-gray-800 break-words leading-tight">{b.nama}</p>
                         {(b.kiriman || b.adaStok === false) && <p className="text-[11px] text-gray-500">
-                          {b.kiriman ? 'Diantar penjual langsung, dibayar Owner' : <span className="text-amber-600">Stok gudang habis, gudang akan mencarikan</span>}
+                          {b.kiriman ? 'Diantar penjual langsung, dibayar Gudang' : <span className="text-amber-600">Stok gudang habis, gudang akan mencarikan</span>}
                         </p>}
                       </div>
                       <div className="w-20 flex-shrink-0"><DecimalInput value={qty[b.nama] === undefined ? '' : qty[b.nama]} onChange={v => ubahQty(b.nama, v)} placeholder="0" className="w-full border rounded-lg px-2 py-1.5 text-right text-sm outline-none focus:ring-2 focus:ring-indigo-200" /></div>
