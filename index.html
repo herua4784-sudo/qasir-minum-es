@@ -6774,9 +6774,8 @@
 
       const semuaBarang = React.useMemo(() => {
         if (!kat || !kat.success) return [];
-        const g = (kat.barang || []).map(b => ({ ...b, kiriman: false }));
-        const k = (kat.kiriman || []).map(b => ({ nama: b.nama, satuan: b.satuan, kiriman: true, siap: true }));
-        return k.concat(g);
+        // es batu kristal dan air tandon dipesan langsung ke penjual, dicatat di tab Kiriman Penjual
+        return (kat.barang || []).map(b => ({ ...b, kiriman: false }));
       }, [kat]);
       const dipilih = semuaBarang.filter(b => Number(qty[b.nama]) > 0);
       const q = cari.trim().toLowerCase();
@@ -6847,6 +6846,7 @@
 
       const tabs = [
         { id: 'pesan', icon: 'fa-cart-plus', label: 'Pesan' },
+        { id: 'penjual', icon: 'fa-snowflake', label: 'Kiriman Penjual' },
         { id: 'datang', icon: 'fa-truck-ramp-box', label: 'Barang Datang' + (perluTerima.length ? ' (' + perluTerima.length + ')' : '') }
       ].concat(isManager ? [{ id: 'atur', icon: 'fa-link', label: 'Pengaturan' }] : []);
 
@@ -6869,11 +6869,13 @@
             ))}
           </div>
 
+          {tab === 'penjual' && <KirimanPenjualView branchId={branchId} staffName={staffName} isManager={isManager} onAtur={isManager ? () => setTab('atur') : null} />}
+
           {tab === 'atur' && isManager && <GudangSettings branch={branch} isOwner={isOwner} onSaved={() => muat(true)} />}
 
-          {tab !== 'atur' && loading && <div className="text-center text-gray-400 py-16"><i className="fa-solid fa-spinner fa-spin text-2xl"></i><p className="mt-2 text-sm">Memuat data gudang…</p></div>}
+          {tab !== 'atur' && tab !== 'penjual' && loading && <div className="text-center text-gray-400 py-16"><i className="fa-solid fa-spinner fa-spin text-2xl"></i><p className="mt-2 text-sm">Memuat data gudang…</p></div>}
 
-          {tab !== 'atur' && !loading && belumTerhubung && (
+          {tab !== 'atur' && tab !== 'penjual' && !loading && belumTerhubung && (
             <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-xl p-4 text-sm">
               <p className="font-bold mb-1">Belum bisa terhubung ke Gudang</p>
               <p>{kat.message}</p>
@@ -7032,6 +7034,147 @@
       );
     }
 
+    // Kiriman langsung penjual (es batu kristal, air tandon): dipesan karyawan langsung ke penjual, dibayar Gudang.
+    // Jumlah yang datang dicatat di sini; stok bahan, laporan harian per ukuran, dan laporan ke Gudang ikut dari catatan ini.
+    function KirimanPenjualView({ branchId, staffName, isManager, onAtur }) {
+      const notify = useNotification();
+      const [d, setD] = useState(null);
+      const [qty, setQty] = useState({});
+      const [busy, setBusy] = useState(false);
+      const rid = useRef('');
+      const muat = () => runGoogleScript('getKirimanPenjual', branchId).then(setD).catch(e => setD({ success: false, message: gdPesanErr(e) }));
+      useEffect(() => { setD(null); setQty({}); muat(); }, [branchId]);
+      if (!d) return <div className="text-center text-gray-400 py-16"><i className="fa-solid fa-spinner fa-spin text-2xl"></i></div>;
+      if (!d.success) return <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-xl p-4 text-sm">{d.message}</div>;
+
+      const barang = d.barang || [];
+      const isi = barang.filter(b => Number(qty[b.nama]) > 0);
+      const ubah = (nama, v) => { rid.current = ''; setQty(p => ({ ...p, [nama]: v })); };
+      const simpan = () => {
+        if (!isi.length) { notify.alert('Isi jumlah yang datang minimal satu barang.', 'Masih Kosong', 'error'); return; }
+        const daftar = isi.map(b => '• ' + b.nama + ': ' + gdAngka(qty[b.nama]) + ' ' + (b.satuan || '')).join('\n');
+        notify.confirm('Simpan kiriman penjual hari ini?\n\n' + daftar, async () => {
+          setBusy(true);
+          if (!rid.current) rid.current = newRequestId();
+          try {
+            const r = await runGoogleScript('catatKirimanPenjual', branchId, staffName, isi.map(b => ({ nama: b.nama, qty: Number(qty[b.nama]) })), rid.current);
+            if (r && r.success) {
+              invalidateCache('ingredients_' + branchId);
+              rid.current = ''; setQty({});
+              const jml = {}; (r.dicatat || []).forEach(x => { const k = x.nama + '|' + (x.unit || ''); jml[k] = (jml[k] || 0) + x.qty; });
+              const masuk = Object.keys(jml).length ? ' Stok bertambah: ' + Object.keys(jml).map(k => k.split('|')[0] + ' ' + gdAngka(jml[k]) + ' ' + k.split('|')[1]).join(', ') + '.' : '';
+              const belum = (r.belumTerhubung || []).length ? '\n\nBelum dihubungkan ke bahan baku, stoknya belum bertambah: ' + r.belumTerhubung.join(', ') + '. Minta Owner menghubungkannya di tab Pengaturan.' : '';
+              notify.alert('Kiriman penjual tersimpan dan sudah dilaporkan ke Gudang.' + masuk + belum, 'Tersimpan', belum ? 'info' : 'success');
+              muat();
+            } else notify.alert((r && r.message) || 'Gagal menyimpan.', 'Gagal', 'error');
+          } catch (e) { notify.alert(gdPesanErr(e), 'Gagal', 'error'); }
+          setBusy(false);
+        }, 'Simpan Kiriman');
+      };
+      const hapus = (r) => notify.confirm('Hapus catatan ' + r.nama + ' ' + gdAngka(r.qty) + ' ' + r.satuan + '?\n\nStok bahan dikembalikan dan laporan ke Gudang ikut diperbarui.', async () => {
+        setBusy(true);
+        try {
+          const x = await runGoogleScript('hapusKirimanPenjual', branchId, r.id);
+          if (x && x.success) { invalidateCache('ingredients_' + branchId); muat(); }
+          else notify.alert((x && x.message) || 'Gagal menghapus.', 'Gagal', 'error');
+        } catch (e) { notify.alert(gdPesanErr(e), 'Gagal', 'error'); }
+        setBusy(false);
+      }, 'Hapus Catatan');
+
+      const rows = d.rows || [];
+      const hariIni = rows.filter(r => r.tanggal === d.hariIni);
+      // rekap per tanggal: jumlah per barang + nilai
+      const kolom = barang.map(b => b.nama);
+      rows.forEach(r => { if (!kolom.includes(r.nama)) kolom.push(r.nama); });
+      const satuanOf = {}; barang.forEach(b => { satuanOf[b.nama] = b.satuan; }); rows.forEach(r => { if (!satuanOf[r.nama]) satuanOf[r.nama] = r.satuan; });
+      const perTgl = {};
+      rows.forEach(r => { const t = perTgl[r.tanggal] = perTgl[r.tanggal] || { tanggal: r.tanggal, q: {}, nilai: 0 }; t.q[r.nama] = (t.q[r.nama] || 0) + r.qty; t.nilai += r.nilai; });
+      const urutTgl = s => s.split('/').reverse().join('');
+      const hari = Object.values(perTgl).sort((a, b) => urutTgl(b.tanggal).localeCompare(urutTgl(a.tanggal)));
+      const kolomAda = kolom.filter(n => hari.some(h => h.q[n]));
+      const total = { q: {}, nilai: 0 }; hari.forEach(h => { kolomAda.forEach(n => { total.q[n] = (total.q[n] || 0) + (h.q[n] || 0); }); total.nilai += h.nilai; });
+      const kpRp = (n) => 'Rp' + Math.round(Number(n) || 0).toLocaleString('id-ID');
+      const ket = (b) => b.biaya ? 'Dicatat sebagai biaya perlengkapan' : b.bahan ? 'Masuk ke stok ' + b.bahan : b.diabaikan ? 'Hanya dilaporkan ke Gudang' : 'Belum dihubungkan ke bahan baku';
+
+      return (
+        <div className="space-y-4">
+          <div className="gd-grid">
+            <div className="lg:col-span-2 bg-white rounded-xl border shadow-sm">
+              <div className="p-4 border-b">
+                <h3 className="font-bold text-gray-800">Catat Kiriman yang Datang</h3>
+                <p className="text-xs text-gray-500 mt-1">Es batu kristal dan air tandon dipesan langsung ke penjual dan dibayar Gudang. Isi jumlah yang benar-benar datang. Jika penjual datang lagi di hari yang sama, catat lagi; jumlahnya ditambahkan.</p>
+              </div>
+              <div className="divide-y">
+                {barang.length === 0 && <p className="p-6 text-center text-sm text-gray-400">Belum ada barang kiriman penjual di Gudang.</p>}
+                {barang.map(b => (
+                  <div key={b.nama} className={`flex items-center gap-3 px-3 py-2.5 ${Number(qty[b.nama]) > 0 ? 'bg-indigo-50/60' : ''}`}>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-bold text-gray-800 break-words leading-tight">{b.nama}</p>
+                      <p className={`text-[11px] ${b.siap || b.diabaikan ? 'text-gray-500' : 'text-amber-600'}`}>{ket(b)}</p>
+                    </div>
+                    <div className="w-20 flex-shrink-0"><DecimalInput value={qty[b.nama] === undefined ? '' : qty[b.nama]} onChange={v => ubah(b.nama, v)} placeholder="0" className="w-full border rounded-lg px-2 py-1.5 text-right text-sm outline-none focus:ring-2 focus:ring-indigo-200" /></div>
+                    <span className="w-12 text-xs text-gray-500 flex-shrink-0 truncate">{b.satuan || ''}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="p-3 border-t flex flex-wrap items-center justify-between gap-2">
+                {onAtur && barang.some(b => !b.siap && !b.diabaikan) ? <button onClick={onAtur} className="text-xs font-bold text-indigo-600">Hubungkan ke bahan baku di Pengaturan</button> : <span></span>}
+                <button onClick={simpan} disabled={busy || !isi.length} className="bg-indigo-600 text-white rounded-xl px-5 py-2.5 text-sm font-bold disabled:opacity-50">{busy ? 'Menyimpan…' : 'Simpan Kiriman'}</button>
+              </div>
+            </div>
+            <div className="bg-white rounded-xl border shadow-sm p-4">
+              <h3 className="font-bold text-gray-800 mb-2">Dicatat Hari Ini</h3>
+              {hariIni.length === 0 ? <p className="text-sm text-gray-400">Belum ada kiriman yang dicatat hari ini.</p> : (
+                <ul className="divide-y text-sm">
+                  {hariIni.map(r => (
+                    <li key={r.id} className="py-2 flex items-center gap-2">
+                      <div className="flex-1 min-w-0">
+                        <p className="font-bold text-gray-800 break-words leading-tight">{r.nama}: {gdAngka(r.qty)} {r.satuan}</p>
+                        <p className="text-[11px] text-gray-500">{(r.dicatat.match(/\d{2}:\d{2}/) || [''])[0]}{r.oleh ? ', ' + r.oleh : ''}</p>
+                      </div>
+                      {r.bisaHapus && <button onClick={() => hapus(r)} disabled={busy} className="text-xs font-bold text-red-600 border border-red-200 rounded-lg px-2 py-1">Hapus</button>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+
+          <div className="bg-white rounded-xl border shadow-sm">
+            <div className="p-4 border-b">
+              <h3 className="font-bold text-gray-800">Rekap per Hari</h3>
+              <p className="text-xs text-gray-500 mt-1">Jumlah kiriman penjual yang dicatat outlet ini, 31 hari terakhir. Gudang memakai catatan ini untuk mencocokkan tagihan penjual.</p>
+            </div>
+            {hari.length === 0 ? <p className="p-6 text-center text-sm text-gray-400">Belum ada catatan.</p> : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead><tr className="bg-gray-50 text-gray-500 text-xs">
+                    <th className="text-left px-3 py-2 whitespace-nowrap">Tanggal</th>
+                    {kolomAda.map(n => <th key={n} className="text-right px-3 py-2">{n}</th>)}
+                    {isManager && <th className="text-right px-3 py-2">Nilai</th>}
+                  </tr></thead>
+                  <tbody className="divide-y">
+                    {hari.map(h => (
+                      <tr key={h.tanggal}>
+                        <td className="px-3 py-2 whitespace-nowrap">{h.tanggal}</td>
+                        {kolomAda.map(n => <td key={n} className="text-right px-3 py-2 whitespace-nowrap">{h.q[n] ? gdAngka(h.q[n]) + ' ' + (satuanOf[n] || '') : '-'}</td>)}
+                        {isManager && <td className="text-right px-3 py-2 whitespace-nowrap">{kpRp(h.nilai)}</td>}
+                      </tr>
+                    ))}
+                    <tr className="bg-gray-50 font-bold">
+                      <td className="px-3 py-2">Jumlah</td>
+                      {kolomAda.map(n => <td key={n} className="text-right px-3 py-2 whitespace-nowrap">{gdAngka(total.q[n])} {satuanOf[n] || ''}</td>)}
+                      {isManager && <td className="text-right px-3 py-2 whitespace-nowrap">{kpRp(total.nilai)}</td>}
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
     function GudangSettings({ branch, isOwner, onSaved }) {
       const notify = useNotification();
       const branchId = branch ? branch.ID : 'BR001';
@@ -7134,7 +7277,7 @@
           {st.terhubung && <div className="bg-white rounded-xl border shadow-sm">
             <div className="p-4 border-b">
               <h3 className="font-bold text-gray-800">Hubungkan Barang Gudang ke Bahan Baku</h3>
-              <p className="text-xs text-gray-500 mt-1">Saat kiriman diterima, stok bahan baku yang dipilih bertambah sebanyak jumlah diterima × isi, dengan harga dari gudang. Barang yang namanya sama persis dihubungkan otomatis. Pilih Biaya Perlengkapan untuk barang yang tidak masuk resep, seperti sabun, tisu, atau kantong sampah; nilainya dicatat sebagai pengeluaran kategori Perlengkapan saat kiriman diterima. Pilih Tidak dipakai untuk barang yang tidak pernah dipesan cabang ini.</p>
+              <p className="text-xs text-gray-500 mt-1">Saat kiriman diterima, stok bahan baku yang dipilih bertambah sebanyak jumlah diterima × isi, dengan harga dari gudang. Barang yang namanya sama persis dihubungkan otomatis. Pilih Biaya Perlengkapan untuk barang yang tidak masuk resep, seperti sabun, tisu, atau kantong sampah; nilainya dicatat sebagai pengeluaran kategori Perlengkapan saat kiriman diterima. Untuk kiriman penjual, misalnya Es Batu Kristal 10kg, pilih bahan Es Batu Kristal dan isi 1 Bks = 10.000 gram. Pilih Tidak dipakai untuk barang yang tidak pernah dipesan cabang ini.</p>
               <div className="flex flex-wrap gap-2 mt-3 items-center">
                 <div className="bg-gray-100 rounded-lg p-1 flex">
                   <button onClick={() => setFilter('belum')} className={`px-3 py-1 rounded-md text-xs font-bold ${filter === 'belum' ? 'bg-white shadow text-indigo-700' : 'text-gray-500'}`}>Belum siap ({jmlBelum})</button>
