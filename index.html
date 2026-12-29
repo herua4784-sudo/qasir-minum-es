@@ -3302,6 +3302,7 @@
                   </div>
                   {laporanOpen && (
                     <div className="ml-4 space-y-1 mt-1">
+                      <MenuBtn icon="fa-clipboard-list" label="Laporan Ringkas" active={activeTab === 'ringkas'} onClick={() => goTo('ringkas')} dark small />
                       <MenuBtn icon="fa-file-invoice-dollar" label="Laporan Keuangan" active={activeTab === 'keuangan'} onClick={() => goTo('keuangan')} dark small />
                       <MenuBtn icon="fa-ranking-star" label="Ringkasan Penjualan" active={activeTab === 'penjualan'} onClick={() => goTo('penjualan')} dark small />
                       <MenuBtn icon="fa-store" label="Buka/Tutup Outlet" active={activeTab === 'tutup-outlet'} onClick={() => goTo('tutup-outlet')} dark small />
@@ -3388,6 +3389,7 @@
               {keepAlive('laporan', <ReportView branch={branch} allowBranchFilter={false} />)}
               {keepAlive('penjualan', <ReportView branch={branch} allowBranchFilter={false} detailOnly={true} />)}
               {keepAlive('tutup-outlet', <ClosingsHistoryView branch={branch} canDelete={false} canTerima={true} editor={user && (user.name || user.username)} />)}
+              {keepAlive('ringkas', <LaporanRingkasView />)}
               {keepAlive('keuangan', <FinancialReportView branch={branch} allowBranchFilter={false} readOnly={true} />)}
               {keepAlive('transaksi', <HistoryView limitToday={false} settings={settings} branch={branch} />)}
               {keepAlive('produk-katalog', <ProductManagerView hideDeleteForAdmin={true} branch={branch} readOnly={true} />)}
@@ -3488,6 +3490,7 @@
                   </div>
                   {laporanOpen && (
                     <div className="ml-4 space-y-1 mt-1">
+                      <MenuBtn icon="fa-clipboard-list" label="Laporan Ringkas" active={activeTab === 'ringkas'} onClick={() => goTo('ringkas')} dark small />
                       <MenuBtn icon="fa-file-invoice-dollar" label="Laporan Keuangan" active={activeTab === 'keuangan'} onClick={() => goTo('keuangan')} dark small />
                       <MenuBtn icon="fa-ranking-star" label="Ringkasan Penjualan" active={activeTab === 'penjualan'} onClick={() => goTo('penjualan')} dark small />
                       <MenuBtn icon="fa-store" label="Buka/Tutup Outlet" active={activeTab === 'tutup-outlet'} onClick={() => goTo('tutup-outlet')} dark small />
@@ -3586,6 +3589,7 @@
               {keepAlive('laporan', <ReportView branch={branch} allowBranchFilter={true} />)}
               {keepAlive('penjualan', <ReportView branch={branch} allowBranchFilter={true} detailOnly={true} />)}
               {keepAlive('tutup-outlet', <ClosingsHistoryView branch={branch} canDelete={true} canTerima={true} editor={user && (user.name || user.username)} />)}
+              {keepAlive('ringkas', <LaporanRingkasView />)}
               {keepAlive('keuangan', <FinancialReportView branch={branch} allowBranchFilter={true} />)}
               {user.role === 'Owner' && keepAlive('bep', <BepView branch={branch} userName={user && (user.name || user.username)} />)}
               {keepAlive('kategori', <CategoryManagerView />)}
@@ -9831,6 +9835,146 @@
     }
 
     // Untuk Owner / Rekan Bisnis: riwayat tutup outlet + selisih kas.
+    // Laporan ringkas satu halaman per outlet (untuk Owner, Administrator, dan Rekan Bisnis)
+    function LaporanRingkasView() {
+      const notify = useNotification();
+      const iso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      const rentang = (k) => {
+        const n = new Date(), t = new Date(n.getFullYear(), n.getMonth(), n.getDate());
+        if (k === 'hari') return [iso(t), iso(t)];
+        if (k === 'kemarin') { const y = new Date(t); y.setDate(y.getDate() - 1); return [iso(y), iso(y)]; }
+        if (k === '7hari') { const a = new Date(t); a.setDate(a.getDate() - 6); return [iso(a), iso(t)]; }
+        if (k === 'bulanlalu') { const a = new Date(t.getFullYear(), t.getMonth() - 1, 1), b = new Date(t.getFullYear(), t.getMonth(), 0); return [iso(a), iso(b)]; }
+        return [iso(new Date(t.getFullYear(), t.getMonth(), 1)), iso(t)];
+      };
+      const [preset, setPreset] = useState('bulan');
+      const [awal, setAwal] = useState(rentang('bulan')[0]);
+      const [akhir, setAkhir] = useState(rentang('bulan')[1]);
+      const [d, setD] = useState(null);
+      const [loading, setLoading] = useState(false);
+      const [pilih, setPilih] = useState('ALL');
+      const [bukaBiaya, setBukaBiaya] = useState(false);
+      const muat = (a = awal, b = akhir) => { setLoading(true); return runGoogleScript('getLaporanRingkas', a, b).then(r => { setD(r); setLoading(false); }).catch(() => { setD({ success: false, message: 'Butuh koneksi internet.' }); setLoading(false); }); };
+      useEffect(() => { muat(); }, []);
+      const pakai = (k) => { setPreset(k); if (k === 'pilih') return; const [a, b] = rentang(k); setAwal(a); setAkhir(b); muat(a, b); };
+      const lrRp = (n) => (n < 0 ? '−' : '') + 'Rp' + Math.abs(Math.round(Number(n) || 0)).toLocaleString('id-ID');
+      const tglId = (t) => { const m = String(t || '').match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? (+m[3]) + ' ' + ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'][+m[2] - 1] + ' ' + m[1] : t; };
+      const banding = (now, prev) => { if (!prev) return null; const p = Math.round((now - prev) / Math.abs(prev) * 100); return p; };
+      const Banding = ({ now, prev }) => { const p = banding(now, prev); if (p === null) return null; return <span className="text-[11px] font-bold ml-1.5" style={{ color: p >= 0 ? '#047857' : '#b91c1c' }}>{p >= 0 ? '▲' : '▼'} {Math.abs(p)}%</span>; };
+      const periode = d && d.success ? (d.start === d.end ? tglId(d.start) : tglId(d.start) + ' sampai ' + tglId(d.end)) : '';
+      const c = d && d.success ? (pilih === 'ALL' ? d.total : (d.cabang.find(x => x.id === pilih) || d.total)) : null;
+      const salin = () => {
+        if (!c) return;
+        const L = ['LAPORAN RINGKAS ' + c.nama.toUpperCase(), periode, '',
+          'Penjualan: ' + lrRp(c.penjualan) + ' (' + c.trx + ' transaksi)', 'Tunai: ' + lrRp(c.tunai) + ', QRIS: ' + lrRp(c.qris),
+          'HPP: ' + lrRp(c.hpp), 'Laba kotor: ' + lrRp(c.labaKotor), 'Gaji dan uang makan: ' + lrRp(c.gaji), 'Biaya operasional: ' + lrRp(c.biayaTotal),
+          ...c.biaya.map(b => '  - ' + b.kategori + ': ' + lrRp(b.jumlah)), 'Biaya terbuang: ' + lrRp(c.terbuang), 'Laba bersih: ' + lrRp(c.labaBersih), '',
+          'Setoran: ' + lrRp(c.setoran) + ' (diterima ' + lrRp(c.setoranDiterima) + ', belum diambil ' + lrRp(c.setoranBelum) + ')',
+          'Selisih kas: ' + lrRp(c.selisihKas) + ' (' + c.hariSelisih + ' hari)'];
+        const teks = L.join('\n');
+        const ok = () => notify.alert('Ringkasan disalin. Tempel di WhatsApp atau catatan.', 'Disalin', 'success');
+        try { navigator.clipboard.writeText(teks).then(ok, () => window.prompt('Salin teks berikut:', teks)); } catch (e) { window.prompt('Salin teks berikut:', teks); }
+      };
+      const Baris = ({ a, b, tebal, warna, kecil, children }) => (
+        <div className={`flex justify-between items-center gap-3 ${kecil ? 'text-xs text-gray-500 pl-3' : 'text-sm'} ${tebal ? 'pt-2 mt-1 border-t' : ''}`} style={{ padding: kecil ? '1px 0' : '3px 0' }}>
+          <span className={tebal ? 'font-bold text-gray-800' : (kecil ? '' : 'text-gray-600')}>{a}</span>
+          <span className={`${tebal ? 'font-black' : 'font-semibold'} whitespace-nowrap`} style={{ color: warna }}>{b}{children}</span>
+        </div>
+      );
+      return (
+        <div className="p-4 sm:p-6 h-full overflow-y-auto">
+          <div className="max-w-4xl">
+            <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+              <div>
+                <h2 className="text-2xl font-bold text-gray-800">Laporan Ringkas</h2>
+                <p className="text-gray-500 text-sm mt-1">Penjualan, laba, kas, dan setoran tiap outlet dalam satu halaman.</p>
+              </div>
+              <div className="flex gap-2">
+                <button onClick={salin} disabled={!c} className="bg-white border rounded-xl px-3 py-2 text-sm font-bold text-gray-600 hover:bg-gray-50 disabled:opacity-50"><i className="fa-regular fa-copy mr-1.5"></i>Salin Ringkasan</button>
+                <button onClick={() => muat()} className="bg-white border w-10 rounded-xl text-gray-500" title="Muat ulang"><i className={`fa-solid fa-arrow-rotate-right ${loading ? 'fa-spin' : ''}`}></i></button>
+              </div>
+            </div>
+            <div className="bg-white rounded-xl shadow-sm border p-1 flex flex-wrap gap-1 w-fit max-w-full mb-3">
+              {[['hari', 'Hari Ini'], ['kemarin', 'Kemarin'], ['7hari', '7 Hari'], ['bulan', 'Bulan Ini'], ['bulanlalu', 'Bulan Lalu'], ['pilih', 'Pilih Tanggal']].map(([k, l]) => (
+                <button key={k} onClick={() => pakai(k)} className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap ${preset === k ? 'bg-indigo-50 text-indigo-700' : 'text-gray-500 hover:bg-gray-100'}`}>{l}</button>
+              ))}
+            </div>
+            {preset === 'pilih' && (
+              <div className="flex flex-wrap items-center gap-2 mb-3">
+                <input type="date" value={awal} max={akhir} onChange={e => setAwal(e.target.value)} aria-label="Dari tanggal" className="px-3 py-2 border rounded-xl text-sm bg-white" />
+                <span className="text-gray-400 text-sm">sampai</span>
+                <input type="date" value={akhir} min={awal} onChange={e => setAkhir(e.target.value)} aria-label="Sampai tanggal" className="px-3 py-2 border rounded-xl text-sm bg-white" />
+                <button onClick={() => muat()} className="bg-indigo-600 text-white rounded-xl px-4 py-2 text-sm font-bold">Tampilkan</button>
+              </div>
+            )}
+            {!d ? <p className="text-center text-gray-400 py-16"><i className="fa-solid fa-spinner fa-spin text-2xl"></i></p>
+              : !d.success ? <p className="text-center text-gray-500 py-10">{d.message}</p> : <>
+              <div className="flex flex-wrap gap-2 mb-4">
+                {[{ id: 'ALL', nama: 'Semua Outlet' }].concat(d.cabang).map(x => (
+                  <button key={x.id} onClick={() => setPilih(x.id)} className="text-xs font-bold px-3 py-1.5 rounded-full border" style={pilih === x.id ? { background: '#4f46e5', color: '#fff', borderColor: '#4f46e5' } : { background: '#fff', color: '#6b7280' }}>{x.nama}</button>
+                ))}
+              </div>
+              <p className="text-xs text-gray-500 mb-3">{c.nama} · {periode}{loading ? ' · memperbarui…' : ''}. Perbandingan dengan {d.hari} hari sebelumnya.</p>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }} className="mb-4">
+                {[['Penjualan', lrRp(c.penjualan), c.penjualan, c.prev.penjualan], ['Laba bersih', lrRp(c.labaBersih), c.labaBersih, c.prev.labaBersih], ['Transaksi', c.trx.toLocaleString('id-ID'), c.trx, c.prev.trx], ['Setoran belum diambil', lrRp(c.setoranBelum), null, null]].map(([a, b, now, prev]) => (
+                  <div key={a} className="bg-white border rounded-xl p-3">
+                    <p className="text-[11px] text-gray-400 font-bold">{a}</p>
+                    <p className="text-base font-bold mt-1" style={{ color: a === 'Laba bersih' && now < 0 ? '#b91c1c' : '#1f2937' }}>{b}{now !== null && <Banding now={now} prev={prev} />}</p>
+                  </div>
+                ))}
+              </div>
+              <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}>
+                <div className="bg-white border rounded-2xl p-4">
+                  <h3 className="font-bold text-gray-800 mb-2">Laba Rugi</h3>
+                  <Baris a="Penjualan" b={lrRp(c.penjualan)} />
+                  <Baris a="Harga Pokok Penjualan (HPP)" b={'− ' + lrRp(c.hpp)} warna="#be123c" />
+                  <Baris a="Laba kotor" b={lrRp(c.labaKotor)} tebal />
+                  <Baris a="Gaji dan uang makan" b={'− ' + lrRp(c.gaji)} warna="#be123c" />
+                  <button type="button" onClick={() => setBukaBiaya(!bukaBiaya)} className="w-full text-left" aria-expanded={bukaBiaya}>
+                    <Baris a={<>Biaya operasional <i className={`fa-solid ${bukaBiaya ? 'fa-caret-down' : 'fa-caret-right'} text-gray-400 ml-1`}></i></>} b={'− ' + lrRp(c.biayaTotal)} warna="#be123c" />
+                  </button>
+                  {bukaBiaya && c.biaya.map(b => <Baris key={b.kategori} a={b.kategori} b={lrRp(b.jumlah)} kecil />)}
+                  <Baris a="Biaya terbuang (susut)" b={'− ' + lrRp(c.terbuang)} warna="#be123c" />
+                  <Baris a="Laba bersih" b={lrRp(c.labaBersih)} tebal warna={c.labaBersih < 0 ? '#b91c1c' : '#047857'} />
+                  {c.penjualan > 0 && <p className="text-[11px] text-gray-400 mt-2">Laba bersih {Math.round(c.labaBersih / c.penjualan * 100)}% dari penjualan.</p>}
+                </div>
+                <div className="bg-white border rounded-2xl p-4">
+                  <h3 className="font-bold text-gray-800 mb-2">Kas dan Setoran</h3>
+                  <Baris a="Hari buka" b={c.hariBuka + ' hari'} />
+                  <Baris a="Penjualan tunai" b={lrRp(c.tunai)} />
+                  <Baris a="Penjualan QRIS" b={lrRp(c.qris)} />
+                  <Baris a="Belanja dari laci" b={lrRp(c.belanjaLaci)} />
+                  <Baris a="Total setoran" b={lrRp(c.setoran)} tebal />
+                  <Baris a="Sudah diterima" b={lrRp(c.setoranDiterima)} warna="#047857" />
+                  <Baris a={'Belum diambil' + (c.hariBelumDiambil ? ' (' + c.hariBelumDiambil + ' hari)' : '')} b={lrRp(c.setoranBelum)} warna={c.setoranBelum ? '#b45309' : undefined} />
+                  <Baris a={'Selisih kas' + (c.hariSelisih ? ' (' + c.hariSelisih + ' hari)' : '')} b={lrRp(c.selisihKas)} warna={Math.round(c.selisihKas) !== 0 ? '#b91c1c' : undefined} tebal />
+                  <p className="text-[11px] text-gray-400 mt-2">Kas dihitung dari catatan Buka/Tutup Outlet. Penjualan pada hari yang belum ditutup belum masuk ke bagian ini.</p>
+                </div>
+              </div>
+              {pilih === 'ALL' && d.cabang.length > 1 && (
+                <div className="bg-white border rounded-2xl p-4 mt-4">
+                  <h3 className="font-bold text-gray-800 mb-2">Per Outlet</h3>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead><tr className="text-xs text-gray-500"><th className="text-left py-1.5">Outlet</th><th className="text-right py-1.5 px-2">Penjualan</th><th className="text-right py-1.5 px-2">Laba Bersih</th><th className="text-right py-1.5 px-2">Setoran Belum Diambil</th><th className="text-right py-1.5 px-2">Selisih Kas</th></tr></thead>
+                      <tbody className="divide-y">{d.cabang.map(x => (
+                        <tr key={x.id} className="cursor-pointer hover:bg-gray-50" onClick={() => setPilih(x.id)}>
+                          <td className="py-2 font-bold text-gray-800">{x.nama}</td>
+                          <td className="text-right px-2 whitespace-nowrap">{lrRp(x.penjualan)}</td>
+                          <td className="text-right px-2 whitespace-nowrap" style={{ color: x.labaBersih < 0 ? '#b91c1c' : undefined }}>{lrRp(x.labaBersih)}</td>
+                          <td className="text-right px-2 whitespace-nowrap">{lrRp(x.setoranBelum)}</td>
+                          <td className="text-right px-2 whitespace-nowrap" style={{ color: Math.round(x.selisihKas) !== 0 ? '#b91c1c' : undefined }}>{lrRp(x.selisihKas)}</td>
+                        </tr>))}</tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </>}
+          </div>
+        </div>
+      );
+    }
+
     function SetoranBadge({ r }) {
       if (!r.Setoran_Diterima_At) return <span className="text-[11px] font-bold px-2 py-1 rounded-lg whitespace-nowrap" style={{ background: '#fffbeb', color: '#b45309' }}>Belum diambil</span>;
       const sel = Math.round((Number(r.Setoran_Diterima) || 0) - (Number(r.Deposit) || 0));
