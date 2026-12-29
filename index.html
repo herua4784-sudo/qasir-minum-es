@@ -11493,6 +11493,7 @@
       const [invData, setInvData] = useState(null);
       const [loadingInv, setLoadingInv] = useState(true);
       const [expenses, setExpenses] = useState([]);
+      const [bukaKat, setBukaKat] = useState('');
       const [loadingExpenses, setLoadingExpenses] = useState(true);
       const [expenseModalOpen, setExpenseModalOpen] = useState(false);
       const [editingExpense, setEditingExpense] = useState(null); // catatan biaya yang sedang dikoreksi
@@ -11570,6 +11571,27 @@
       };
 
       const loadExpenses = () => loadPl(); // daftar biaya kini ikut dalam hasil laporan (1 panggilan, bukan 3)
+      // Rincian Biaya Operasional Lain per kategori; barang yang sama dalam periode ini digabung jumlahnya.
+      // Keterangan otomatis berbentuk "Nama 4 Botol (Ambil dari Gudang …)" atau "Beli Air (dari laci, Dodi)".
+      const rincianBiaya = React.useMemo(() => {
+        const per = {};
+        (expenses || []).forEach(e => {
+          const kat = String(e.Category || 'Lainnya').trim() || 'Lainnya';
+          const k = per[kat] = per[kat] || { kategori: kat, total: 0, barang: {} };
+          const amt = Number(e.Amount) || 0;
+          k.total += amt;
+          let dasar = String(e.Description || '').replace(/\s*·\s*KP-[\w-]+$/, '');
+          while (/\s*\([^()]*\)\s*$/.test(dasar) && dasar.replace(/\s*\([^()]*\)\s*$/, '').trim()) dasar = dasar.replace(/\s*\([^()]*\)\s*$/, '');
+          dasar = dasar.trim() || kat;
+          const m = dasar.match(/^(.+?)\s+(\d+(?:[.,]\d+)?)\s+([^\s\d]+)$/);
+          const nama = m ? m[1] : dasar, satuan = m ? m[3] : '', qty = m ? Number(m[2].replace(',', '.')) : null;
+          const key = (nama + '|' + satuan).toLowerCase();
+          const b = k.barang[key] = k.barang[key] || { key, nama, satuan, qty: m ? 0 : null, kali: 0, total: 0 };
+          if (m && b.qty !== null) b.qty += qty; else b.qty = null;
+          b.kali += 1; b.total += amt;
+        });
+        return Object.values(per).map(k => ({ ...k, barang: Object.values(k.barang).sort((a, b) => b.total - a.total) })).sort((a, b) => b.total - a.total);
+      }, [expenses]);
 
       useEffect(() => { loadPl(); }, [viewBranchId, rangeStart, rangeEnd]);
       // Nilai Persediaan hanya dimuat saat tab-nya dibuka (tidak ikut memperlambat Laba Rugi).
@@ -11712,6 +11734,28 @@
                       <span className="text-gray-600">Biaya Operasional Lain</span>
                       <span className="font-semibold text-rose-600">- {fmt(plData.totalBiayaLain)}</span>
                     </div>
+                    {rincianBiaya.length > 0 && (
+                      <div style={{ marginTop: '-4px', paddingLeft: '12px', borderLeft: '2px solid #fecdd3' }}>
+                        {rincianBiaya.map(k => (
+                          <div key={k.kategori}>
+                            <button type="button" onClick={() => setBukaKat(bukaKat === k.kategori ? '' : k.kategori)} className="w-full flex justify-between text-xs text-gray-600 hover:text-indigo-700" style={{ padding: '2px 0' }} aria-expanded={bukaKat === k.kategori}>
+                              <span><i className={`fa-solid ${bukaKat === k.kategori ? 'fa-caret-down' : 'fa-caret-right'} mr-1.5 text-gray-400`}></i>{k.kategori}</span>
+                              <span className="font-semibold">{fmt(k.total)}</span>
+                            </button>
+                            {bukaKat === k.kategori && (
+                              <div style={{ paddingLeft: '14px', paddingBottom: '4px' }}>
+                                {k.barang.map(b => (
+                                  <div key={b.key} className="flex justify-between gap-3 text-[11px] text-gray-500" style={{ padding: '1px 0' }}>
+                                    <span className="min-w-0 break-words">{b.nama}{b.qty !== null ? ' · ' + Number(b.qty).toLocaleString('id-ID', { maximumFractionDigits: 2 }) + ' ' + b.satuan : (b.kali > 1 ? ' · ' + b.kali + ' kali' : '')}</span>
+                                    <span className="whitespace-nowrap">{fmt(b.total)}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                     <div className="flex justify-between items-center">
                       <span className="text-gray-600" title="Bahan yang dibuang/rusak/tumpah (dicatat lewat Koreksi Stok & Stok Terbuang)">Biaya Terbuang (Susut)</span>
                       <span className="font-semibold text-rose-600">- {fmt(plData.totalTerbuang || 0)}</span>
