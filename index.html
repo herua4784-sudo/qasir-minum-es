@@ -6992,7 +6992,27 @@
                 })}
                 {disiapkan.length > 0 && <div className="bg-white border rounded-xl p-4">
                   <p className="font-bold text-gray-700 text-sm mb-2">Sedang disiapkan gudang</p>
-                  {disiapkan.map(p => <p key={p.no} className="text-sm text-gray-600">{p.no}, dipesan {gdTgl(p.tanggal)}, {p.items.length} barang</p>)}
+                  <div className="divide-y">
+                    {disiapkan.map(p => {
+                      const buka = bukaNo === p.no;
+                      return <div key={p.no} className="py-2 text-sm">
+                        <button type="button" onClick={() => setBukaNo(buka ? '' : p.no)} className="w-full text-left flex items-start gap-2" aria-expanded={buka}>
+                          <i className={`fa-solid ${buka ? 'fa-chevron-down' : 'fa-chevron-right'} text-gray-400 text-xs mt-1`}></i>
+                          <span className="flex-1 min-w-0"><span className="font-bold text-gray-700">{p.no}</span> <span className="text-gray-500">dipesan {gdTgl(p.tanggal)}, {p.items.length} barang</span></span>
+                        </button>
+                        {buka && <div className="mt-2 border rounded-lg divide-y">
+                          <div className="px-3 py-1.5 bg-gray-50 text-[11px] font-bold text-gray-500 flex gap-2"><span className="flex-1">Barang</span><span className="w-24 text-right">Dipesan</span></div>
+                          {p.items.map(i => (
+                            <div key={i.baris} className="px-3 py-1.5 flex gap-2 items-start">
+                              <span className="flex-1 min-w-0 break-words leading-tight">{i.nama}</span>
+                              <span className="w-24 text-right font-bold text-gray-800">{gdAngka(i.qty)} {i.satuan || ''}</span>
+                            </div>
+                          ))}
+                          {p.catatan && <p className="px-3 py-1.5 text-[11px] text-gray-500">Catatan: {p.catatan}</p>}
+                        </div>}
+                      </div>;
+                    })}
+                  </div>
                 </div>}
                 {selesai.length > 0 && <div className="bg-white border rounded-xl p-4">
                   <p className="font-bold text-gray-700 text-sm mb-2">Sudah diterima (30 hari terakhir)</p>
@@ -7069,7 +7089,7 @@
             } else notify.alert((r && r.message) || 'Gagal menyimpan.', 'Gagal', 'error');
           } catch (e) { notify.alert(gdPesanErr(e), 'Gagal', 'error'); }
           setBusy(false);
-        }, 'Simpan Kiriman');
+        }, 'Simpan');
       };
       const hapus = (r) => notify.confirm('Hapus catatan ' + r.nama + ' ' + gdAngka(r.qty) + ' ' + r.satuan + '?\n\nStok bahan dikembalikan dan laporan ke Gudang ikut diperbarui.', async () => {
         setBusy(true);
@@ -7119,7 +7139,7 @@
               </div>
               <div className="p-3 border-t flex flex-wrap items-center justify-between gap-2">
                 {onAtur && barang.some(b => !b.siap && !b.diabaikan) ? <button onClick={onAtur} className="text-xs font-bold text-indigo-600">Hubungkan ke bahan baku di Pengaturan</button> : <span></span>}
-                <button onClick={simpan} disabled={busy || !isi.length} className="bg-indigo-600 text-white rounded-xl px-5 py-2.5 text-sm font-bold disabled:opacity-50">{busy ? 'Menyimpan…' : 'Simpan Kiriman'}</button>
+                <button onClick={simpan} disabled={busy || !isi.length} className="bg-indigo-600 text-white rounded-xl px-5 py-2.5 text-sm font-bold disabled:opacity-50">{busy ? 'Menyimpan…' : 'Simpan'}</button>
               </div>
             </div>
             <div className="bg-white rounded-xl border shadow-sm p-4">
