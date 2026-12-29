@@ -3303,7 +3303,7 @@
                     <div className="ml-4 space-y-1 mt-1">
                       <MenuBtn icon="fa-file-invoice-dollar" label="Laporan Keuangan" active={activeTab === 'keuangan'} onClick={() => goTo('keuangan')} dark small />
                       <MenuBtn icon="fa-ranking-star" label="Ringkasan Penjualan" active={activeTab === 'penjualan'} onClick={() => goTo('penjualan')} dark small />
-                      <MenuBtn icon="fa-store" label="Riwayat Tutup Outlet" active={activeTab === 'tutup-outlet'} onClick={() => goTo('tutup-outlet')} dark small />
+                      <MenuBtn icon="fa-store" label="Buka/Tutup Outlet" active={activeTab === 'tutup-outlet'} onClick={() => goTo('tutup-outlet')} dark small />
                     </div>
                   )}
                 </div>
@@ -3489,7 +3489,7 @@
                     <div className="ml-4 space-y-1 mt-1">
                       <MenuBtn icon="fa-file-invoice-dollar" label="Laporan Keuangan" active={activeTab === 'keuangan'} onClick={() => goTo('keuangan')} dark small />
                       <MenuBtn icon="fa-ranking-star" label="Ringkasan Penjualan" active={activeTab === 'penjualan'} onClick={() => goTo('penjualan')} dark small />
-                      <MenuBtn icon="fa-store" label="Riwayat Tutup Outlet" active={activeTab === 'tutup-outlet'} onClick={() => goTo('tutup-outlet')} dark small />
+                      <MenuBtn icon="fa-store" label="Buka/Tutup Outlet" active={activeTab === 'tutup-outlet'} onClick={() => goTo('tutup-outlet')} dark small />
                       {user.role === 'Owner' && <MenuBtn icon="fa-scale-balanced" label="Analisis BEP" active={activeTab === 'bep'} onClick={() => goTo('bep')} dark small />}
                     </div>
                   )}
@@ -9816,7 +9816,7 @@
     }
 
     // Setoran harian yang belum diambil Owner / Rekan Bisnis, per cabang. Pengambilan bisa beberapa hari sekaligus.
-    function TerimaSetoranCard({ branchId, penerima, branchName, onChanged }) {
+    function TerimaSetoranCard({ branchId, penerima, branchName, onChanged, onCount, hidden }) {
       const notify = useNotification();
       const [d, setD] = useState(null);
       const [pilih, setPilih] = useState({}); // id -> true/false (bawaan: terpilih)
@@ -9825,7 +9825,16 @@
       const rid = useRef('');
       const muat = () => runGoogleScript('getSetoranOutlet', branchId || '').then(r => { setD(r); setPilih({}); setBeda({}); }).catch(() => setD({ success: false }));
       useEffect(() => { setD(null); muat(); }, [branchId]);
-      if (!d || !d.success || !(d.belum || []).length) return null;
+      useEffect(() => { onCount && onCount(d && d.success ? (d.belum || []).length : 0); }, [d]);
+      if (hidden) return null;
+      if (!d) return <div className="text-center text-gray-400 py-10"><i className="fa-solid fa-spinner fa-spin"></i></div>;
+      if (!d.success) return <p className="text-center text-gray-400 py-10">Gagal memuat setoran. Tekan Muat Ulang.</p>;
+      if (!(d.belum || []).length) return (
+        <div className="space-y-4">
+          <div className="bg-white border rounded-2xl p-6 text-center text-sm text-gray-500"><i className="fa-solid fa-circle-check text-emerald-500 mr-1.5"></i>Semua setoran sudah diterima.</div>
+          {(d.diterima || []).length > 0 && <TerimaSetoranRiwayat list={d.diterima} branchName={branchName} />}
+        </div>
+      );
       const per = {};
       d.belum.forEach(r => { (per[r.branchId] = per[r.branchId] || []).push(r); });
       const terpilih = (r) => pilih[r.id] !== false;
@@ -9835,7 +9844,12 @@
         if (!list.length) { notify.alert('Pilih setoran yang diterima.', 'Belum Dipilih', 'error'); return; }
         if (list.some(r => beda[r.id] && (beda[r.id].jumlah === '' || beda[r.id].jumlah === undefined))) { notify.alert('Isi jumlah yang diterima untuk setoran yang berbeda.', 'Belum Diisi', 'error'); return; }
         const total = list.reduce((a, r) => a + jumlahOf(r), 0);
-        const ringkas = list.map(r => '• ' + r.tanggal + ': ' + rpFmt(jumlahOf(r)) + (beda[r.id] ? ' (struk ' + rpFmt(r.setoran) + ')' : '')).join('\n');
+        // daftar panjang (pengambilan menumpuk) diringkas supaya kotak konfirmasi tidak melebihi layar
+        const berbeda = list.filter(r => beda[r.id]);
+        const ringkas = list.length <= 5
+          ? list.map(r => '• ' + r.tanggal + ': ' + rpFmt(jumlahOf(r)) + (beda[r.id] ? ' (struk ' + rpFmt(r.setoran) + ')' : '')).join('\n')
+          : list.length + ' setoran, ' + list[0].tanggal + ' sampai ' + list[list.length - 1].tanggal + '.' +
+            (berbeda.length ? '\n\nBerbeda dari struk:\n' + berbeda.map(r => '• ' + r.tanggal + ': ' + rpFmt(jumlahOf(r)) + ' (struk ' + rpFmt(r.setoran) + ')').join('\n') : '\nSemua sesuai struk.');
         notify.confirm('Terima setoran ' + (branchName(cab) || cab) + '?\n\n' + ringkas + '\n\nTotal diterima ' + rpFmt(total) + '.', async () => {
           setBusy(true);
           if (!rid.current) rid.current = newRequestId();
@@ -9852,7 +9866,8 @@
         }, 'Terima Setoran');
       };
       return (
-        <div className="bg-white border-2 border-amber-200 rounded-2xl p-4 mb-4">
+        <div className="space-y-4">
+        <div className="bg-white border-2 border-amber-200 rounded-2xl p-4">
           <h3 className="font-bold text-gray-800">Setoran Belum Diambil</h3>
           <p className="text-xs text-gray-500 mt-0.5 mb-3">Cocokkan uang di tiap tempat dengan struk tutup outlet-nya, lalu tekan Terima. Jika ada yang tidak sama, tekan Berbeda dan isi jumlah sebenarnya.</p>
           <div className="space-y-4">
@@ -9861,8 +9876,11 @@
               const totalPilih = list.filter(terpilih).reduce((a, r) => a + jumlahOf(r), 0);
               return (
                 <div key={cab}>
-                  <p className="text-sm font-bold text-gray-700 mb-1">{branchName(cab) || cab} <span className="font-normal text-gray-500">· {list.length} hari · {rpFmt(list.reduce((a, r) => a + r.setoran, 0))}</span></p>
-                  <div className="border rounded-xl divide-y">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                    <p className="text-sm font-bold text-gray-700">{branchName(cab) || cab} <span className="font-normal text-gray-500">· {list.length} hari · {rpFmt(list.reduce((a, r) => a + r.setoran, 0))}</span></p>
+                    {list.length > 1 && <button type="button" onClick={() => { rid.current = ''; const semua = nPilih === list.length; setPilih(p => { const n = { ...p }; list.forEach(r => { n[r.id] = !semua; }); return n; }); }} className="text-xs font-bold text-indigo-600">{nPilih === list.length ? 'Kosongkan pilihan' : 'Pilih semua'}</button>}
+                  </div>
+                  <div className="border rounded-xl divide-y overflow-y-auto" style={{ maxHeight: 360 }}>
                     {list.map(r => (
                       <div key={r.id} className="px-3 py-2">
                         <div className="flex items-center gap-3">
@@ -9892,11 +9910,36 @@
             })}
           </div>
         </div>
+        {(d.diterima || []).length > 0 && <TerimaSetoranRiwayat list={d.diterima} branchName={branchName} />}
+        </div>
+      );
+    }
+
+    function TerimaSetoranRiwayat({ list, branchName }) {
+      const [n, setN] = useState(15);
+      return (
+        <div className="bg-white border rounded-2xl p-4">
+          <h3 className="font-bold text-gray-800 mb-2">Sudah Diterima (31 hari terakhir)</h3>
+          <div className="divide-y">
+            {list.slice(0, n).map(r => (
+              <div key={r.id} className="py-2 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm">
+                <span className="font-bold text-gray-800 w-24">{r.tanggal}</span>
+                <span className="text-gray-500 flex-1 min-w-[140px]">{branchName(r.branchId) || r.branchId} · diterima {r.oleh || '-'}, {r.pada}{r.alasan ? ' · ' + r.alasan : ''}</span>
+                <span className="font-bold text-gray-800 whitespace-nowrap">{rpFmt(r.diterima)}</span>
+                {Math.abs(r.selisih) > 0.5 && <span className="text-[11px] font-bold px-2 py-0.5 rounded-lg" style={{ background: '#fef2f2', color: '#b91c1c' }}>selisih {r.selisih > 0 ? '+' : '−'}{rpFmt(Math.abs(r.selisih))}</span>}
+              </div>
+            ))}
+          </div>
+          {list.length > n && <button onClick={() => setN(n + 30)} className="mt-2 text-xs font-bold text-indigo-600">Tampilkan lebih banyak</button>}
+        </div>
       );
     }
 
     function ClosingsHistoryView({ branch, canDelete, canTerima, editor }) {
       const slipInfo = useClosingSlipInfo();
+      const [tab, setTab] = useState('riwayat'); // 'riwayat' | 'setoran'
+      const [nBelum, setNBelum] = useState(0);
+      const [setoranKey, setSetoranKey] = useState(0);
       const notify = useNotification();
       const branchId = branch ? branch.ID : undefined;
       const now = new Date();
@@ -9951,16 +9994,21 @@
           <div className="max-w-3xl">
             <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
               <div>
-                <h2 className="text-2xl font-bold text-gray-800">Riwayat Tutup Outlet</h2>
-                <p className="text-gray-500 text-sm mt-1">Kas awal, uang seharusnya vs uang fisik, setoran dari karyawan tiap hari, dan setoran yang sudah diambil.</p>
+                <h2 className="text-2xl font-bold text-gray-800">Buka/Tutup Outlet</h2>
+                <p className="text-gray-500 text-sm mt-1">{tab === 'setoran' ? 'Setoran harian dari tiap outlet yang belum dan sudah diambil.' : 'Kas awal, uang seharusnya dan uang fisik, serta setoran dari karyawan tiap hari.'}</p>
               </div>
-              <div className="flex gap-2">
+              {tab === 'setoran' ? <button onClick={() => setSetoranKey(k => k + 1)} className="bg-white border w-10 h-10 rounded-lg text-gray-500" title="Muat ulang"><i className="fa-solid fa-arrow-rotate-right"></i></button> : <div className="flex gap-2">
                 <select value={month} onChange={e => setMonth(Number(e.target.value))} className="px-3 py-2 border rounded-lg text-sm bg-white">{monthNames.map((n, i) => <option key={i} value={i + 1}>{n}</option>)}</select>
                 <select value={year} onChange={e => setYear(Number(e.target.value))} className="px-3 py-2 border rounded-lg text-sm bg-white">{[now.getFullYear() - 1, now.getFullYear()].map(y => <option key={y} value={y}>{y}</option>)}</select>
                 <button onClick={() => load(true)} className="bg-white border w-10 rounded-lg text-gray-500" title="Muat ulang"><i className="fa-solid fa-arrow-rotate-right"></i></button>
-              </div>
+              </div>}
             </div>
-            {canTerima && <TerimaSetoranCard branchId={branchId} penerima={editor} branchName={slipInfo.branchName} onChanged={() => load(true)} />}
+            {canTerima && <div className="bg-white rounded-xl shadow-sm border p-1 flex w-fit mb-5 max-w-full overflow-x-auto">
+              <button onClick={() => setTab('riwayat')} className={`px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${tab === 'riwayat' ? 'bg-indigo-50 text-indigo-700' : 'text-gray-500 hover:bg-gray-100'}`}>Riwayat Buka/Tutup Outlet</button>
+              <button onClick={() => setTab('setoran')} className={`px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${tab === 'setoran' ? 'bg-indigo-50 text-indigo-700' : 'text-gray-500 hover:bg-gray-100'}`}>Terima Setoran{nBelum ? ' (' + nBelum + ')' : ''}</button>
+            </div>}
+            {canTerima && <TerimaSetoranCard key={setoranKey} hidden={tab !== 'setoran'} branchId={branchId} penerima={editor} branchName={slipInfo.branchName} onCount={setNBelum} onChanged={() => load(true)} />}
+            {tab === 'riwayat' && <>
             {rows.some(r => r.Closed) && (
               <div className="mb-4">
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
@@ -10023,6 +10071,7 @@
                   ); })}
                 </div>
               )}
+            </>}
           </div>
           {edit && (() => {
             const exp = Number(edit.r.Expected_Cash) || 0, c = Number(edit.counted || 0), d = Number(edit.deposit || 0);
