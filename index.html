@@ -6774,7 +6774,7 @@
 
       const semuaBarang = React.useMemo(() => {
         if (!kat || !kat.success) return [];
-        // es batu kristal dan air tandon dipesan langsung ke penjual, dicatat di tab Kiriman Penjual
+        // es batu kristal dan air tandon dipesan langsung ke penjual, dicatat di tab Kiriman Langsung
         return (kat.barang || []).map(b => ({ ...b, kiriman: false }));
       }, [kat]);
       const dipilih = semuaBarang.filter(b => Number(qty[b.nama]) > 0);
@@ -6846,7 +6846,7 @@
 
       const tabs = [
         { id: 'pesan', icon: 'fa-cart-plus', label: 'Pesan' },
-        { id: 'penjual', icon: 'fa-snowflake', label: 'Kiriman Penjual' },
+        { id: 'penjual', icon: 'fa-snowflake', label: 'Kiriman Langsung' },
         { id: 'datang', icon: 'fa-truck-ramp-box', label: 'Barang Datang' + (perluTerima.length ? ' (' + perluTerima.length + ')' : '') }
       ].concat(isManager ? [{ id: 'atur', icon: 'fa-link', label: 'Pengaturan' }] : []);
 
@@ -7053,7 +7053,7 @@
       const simpan = () => {
         if (!isi.length) { notify.alert('Isi jumlah yang datang minimal satu barang.', 'Masih Kosong', 'error'); return; }
         const daftar = isi.map(b => '• ' + b.nama + ': ' + gdAngka(qty[b.nama]) + ' ' + (b.satuan || '')).join('\n');
-        notify.confirm('Simpan kiriman penjual hari ini?\n\n' + daftar, async () => {
+        notify.confirm('Simpan kiriman langsung hari ini?\n\n' + daftar, async () => {
           setBusy(true);
           if (!rid.current) rid.current = newRequestId();
           try {
@@ -7064,7 +7064,7 @@
               const jml = {}; (r.dicatat || []).forEach(x => { const k = x.nama + '|' + (x.unit || ''); jml[k] = (jml[k] || 0) + x.qty; });
               const masuk = Object.keys(jml).length ? ' Stok bertambah: ' + Object.keys(jml).map(k => k.split('|')[0] + ' ' + gdAngka(jml[k]) + ' ' + k.split('|')[1]).join(', ') + '.' : '';
               const belum = (r.belumTerhubung || []).length ? '\n\nBelum dihubungkan ke bahan baku, stoknya belum bertambah: ' + r.belumTerhubung.join(', ') + '. Minta Owner menghubungkannya di tab Pengaturan.' : '';
-              notify.alert('Kiriman penjual tersimpan dan sudah dilaporkan ke Gudang.' + masuk + belum, 'Tersimpan', belum ? 'info' : 'success');
+              notify.alert('Kiriman langsung tersimpan dan sudah dilaporkan ke Gudang.' + masuk + belum, 'Tersimpan', belum ? 'info' : 'success');
               muat();
             } else notify.alert((r && r.message) || 'Gagal menyimpan.', 'Gagal', 'error');
           } catch (e) { notify.alert(gdPesanErr(e), 'Gagal', 'error'); }
@@ -7105,7 +7105,7 @@
                 <p className="text-xs text-gray-500 mt-1">Es batu kristal dan air tandon dipesan langsung ke penjual dan dibayar Gudang. Isi jumlah yang benar-benar datang. Jika penjual datang lagi di hari yang sama, catat lagi; jumlahnya ditambahkan.</p>
               </div>
               <div className="divide-y">
-                {barang.length === 0 && <p className="p-6 text-center text-sm text-gray-400">Belum ada barang kiriman penjual di Gudang.</p>}
+                {barang.length === 0 && <p className="p-6 text-center text-sm text-gray-400">Belum ada barang kiriman langsung di Gudang.</p>}
                 {barang.map(b => (
                   <div key={b.nama} className={`flex items-center gap-3 px-3 py-2.5 ${Number(qty[b.nama]) > 0 ? 'bg-indigo-50/60' : ''}`}>
                     <div className="flex-1 min-w-0">
@@ -7143,7 +7143,7 @@
           <div className="bg-white rounded-xl border shadow-sm">
             <div className="p-4 border-b">
               <h3 className="font-bold text-gray-800">Rekap per Hari</h3>
-              <p className="text-xs text-gray-500 mt-1">Jumlah kiriman penjual yang dicatat outlet ini, 31 hari terakhir. Gudang memakai catatan ini untuk mencocokkan tagihan penjual.</p>
+              <p className="text-xs text-gray-500 mt-1">Jumlah kiriman langsung yang dicatat outlet ini, 31 hari terakhir. Gudang memakai catatan ini untuk mencocokkan tagihan penjual.</p>
             </div>
             {hari.length === 0 ? <p className="p-6 text-center text-sm text-gray-400">Belum ada catatan.</p> : (
               <div className="overflow-x-auto">
@@ -7277,7 +7277,7 @@
           {st.terhubung && <div className="bg-white rounded-xl border shadow-sm">
             <div className="p-4 border-b">
               <h3 className="font-bold text-gray-800">Hubungkan Barang Gudang ke Bahan Baku</h3>
-              <p className="text-xs text-gray-500 mt-1">Saat kiriman diterima, stok bahan baku yang dipilih bertambah sebanyak jumlah diterima × isi, dengan harga dari gudang. Barang yang namanya sama persis dihubungkan otomatis. Pilih Biaya Perlengkapan untuk barang yang tidak masuk resep, seperti sabun, tisu, atau kantong sampah; nilainya dicatat sebagai pengeluaran kategori Perlengkapan saat kiriman diterima. Untuk kiriman penjual, misalnya Es Batu Kristal 10kg, pilih bahan Es Batu Kristal dan isi 1 Bks = 10.000 gram. Pilih Tidak dipakai untuk barang yang tidak pernah dipesan cabang ini.</p>
+              <p className="text-xs text-gray-500 mt-1">Saat kiriman diterima, stok bahan baku yang dipilih bertambah sebanyak jumlah diterima × isi, dengan harga dari gudang. Barang yang namanya sama persis dihubungkan otomatis. Pilih Biaya Perlengkapan untuk barang yang tidak masuk resep, seperti sabun, tisu, atau kantong sampah; nilainya dicatat sebagai pengeluaran kategori Perlengkapan saat kiriman diterima. Untuk kiriman langsung, misalnya Es Batu Kristal 10kg, pilih bahan Es Batu Kristal dan isi 1 Bks = 10.000 gram. Pilih Tidak dipakai untuk barang yang tidak pernah dipesan cabang ini.</p>
               <div className="flex flex-wrap gap-2 mt-3 items-center">
                 <div className="bg-gray-100 rounded-lg p-1 flex">
                   <button onClick={() => setFilter('belum')} className={`px-3 py-1 rounded-md text-xs font-bold ${filter === 'belum' ? 'bg-white shadow text-indigo-700' : 'text-gray-500'}`}>Belum siap ({jmlBelum})</button>
