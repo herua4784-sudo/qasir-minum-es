@@ -6764,13 +6764,30 @@
       const terimaRid = useRef({});
       const ringkasRef = useRef(null);
 
+      // Data terakhir disimpan di perangkat: menu langsung tampil, lalu diperbarui diam-diam dari server.
+      const kunciSimpan = 'qasir_gudang_awal_' + branchId;
+      const [segar, setSegar] = useState(false);   // sedang memperbarui diam-diam
       const muat = (diam) => {
-        if (!diam) setLoading(true);
-        const aman = (p) => p.catch(e => ({ success: false, message: gdPesanErr(e) }));
-        return Promise.all([aman(runGoogleScript('getGudangKatalog', branchId)), aman(runGoogleScript('getPesananGudang', branchId))])
-          .then(([k, p]) => { setKat(k); setPsn(p); setLoading(false); });
+        if (!diam) setLoading(true); else setSegar(true);
+        return runGoogleScript('getGudangAwal', branchId)
+          .then(r => {
+            const k = (r && r.kat) || { success: false, message: 'Gagal memuat katalog Gudang.' }, p = (r && r.psn) || { success: false, message: 'Gagal memuat pesanan.' };
+            setKat(k); setPsn(p); setLoading(false); setSegar(false);
+            try { if (k.success && p.success) localStorage.setItem(kunciSimpan, JSON.stringify({ k, p, t: Date.now() })); } catch (e) {}
+          })
+          .catch(e => {
+            // gagal tersambung: tetap pakai data tersimpan bila ada
+            const err = { success: false, message: gdPesanErr(e) };
+            setKat(k0 => (k0 && k0.success) ? k0 : err); setPsn(p0 => (p0 && p0.success) ? p0 : err); setLoading(false); setSegar(false);
+          });
       };
-      useEffect(() => { setQty({}); setPeriksa(null); setCari(''); muat(); }, [branchId]);
+      useEffect(() => {
+        setQty({}); setPeriksa(null); setCari('');
+        let simpan = null;
+        try { simpan = JSON.parse(localStorage.getItem(kunciSimpan) || 'null'); } catch (e) {}
+        if (simpan && simpan.k && simpan.p && Date.now() - (simpan.t || 0) < 3 * 864e5) { setKat(simpan.k); setPsn(simpan.p); setLoading(false); muat(true); }
+        else muat();
+      }, [branchId]);
 
       const pesanan = (psn && psn.success && psn.pesanan) || [];
       const perluTerima = pesanan.filter(p => p.status === 'Dikirim');
@@ -6864,7 +6881,7 @@
               <h2 className="text-xl sm:text-2xl font-bold text-gray-800">Pesan ke Gudang</h2>
               <p className="text-gray-500 text-sm mt-1">Pesan bahan, lalu terima kirimannya di sini. {isManager ? 'Stok dan Harga/Satuan bahan diperbarui otomatis saat kiriman diterima.' : 'Stok bahan bertambah otomatis saat kiriman diterima.'}</p>
             </div>
-            <button onClick={() => muat()} className="bg-white border rounded-xl px-4 py-2 text-sm font-bold text-gray-600 hover:bg-gray-50"><i className="fa-solid fa-rotate mr-1.5"></i>Muat Ulang</button>
+            <button onClick={() => muat()} disabled={segar} className="bg-white border rounded-xl px-4 py-2 text-sm font-bold text-gray-600 hover:bg-gray-50 disabled:opacity-60"><i className={`fa-solid fa-rotate mr-1.5 ${segar ? 'fa-spin' : ''}`}></i>{segar ? 'Memperbarui…' : 'Muat Ulang'}</button>
           </div>
           <div className="bg-white rounded-xl shadow-sm border p-1 flex gap-1 overflow-x-auto max-w-full w-fit mb-4">
             {tabs.map(t => (
