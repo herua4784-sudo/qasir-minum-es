@@ -9891,7 +9891,23 @@
       const [loading, setLoading] = useState(false);
       const [pilih, setPilih] = useState('ALL');
       const [bukaBiaya, setBukaBiaya] = useState(false);
-      const muat = (a = awal, b = akhir) => { setLoading(true); return runGoogleScript('getLaporanRingkas', a, b).then(r => { setD(r); setLoading(false); }).catch(() => { setD({ success: false, message: 'Butuh koneksi internet.' }); setLoading(false); }); };
+      // Hasil terakhir tiap periode disimpan di perangkat: langsung tampil, lalu diperbarui diam-diam.
+      const [segar, setSegar] = useState(false);
+      const kunciLR = (a, b) => 'qasir_lr_' + a + '_' + b;
+      const muat = (a = awal, b = akhir) => {
+        let simpan = null;
+        try { simpan = JSON.parse(localStorage.getItem(kunciLR(a, b)) || 'null'); } catch (e) {}
+        if (simpan && simpan.success) { setD(simpan); setLoading(false); setSegar(true); } else { setLoading(true); setSegar(false); }
+        return runGoogleScript('getLaporanRingkas', a, b).then(r => {
+          setD(r); setLoading(false); setSegar(false);
+          try {
+            if (r && r.success) {
+              Object.keys(localStorage).filter(k => k.startsWith('qasir_lr_') && k !== kunciLR(a, b)).slice(0, -5).forEach(k => localStorage.removeItem(k));   // simpan beberapa periode saja
+              localStorage.setItem(kunciLR(a, b), JSON.stringify(r));
+            }
+          } catch (e) {}
+        }).catch(() => { setSegar(false); setLoading(false); if (!(simpan && simpan.success)) setD({ success: false, message: 'Butuh koneksi internet.' }); });
+      };
       useEffect(() => { muat(); }, []);
       const pakai = (k) => { setPreset(k); if (k === 'pilih') return; const [a, b] = rentang(k); setAwal(a); setAkhir(b); muat(a, b); };
       const lrRp = (n) => (n < 0 ? '−' : '') + 'Rp' + Math.abs(Math.round(Number(n) || 0)).toLocaleString('id-ID');
@@ -9928,7 +9944,7 @@
               </div>
               <div className="flex gap-2">
                 <button onClick={salin} disabled={!c} className="bg-white border rounded-xl px-3 py-2 text-sm font-bold text-gray-600 hover:bg-gray-50 disabled:opacity-50"><i className="fa-regular fa-copy mr-1.5"></i>Salin Ringkasan</button>
-                <button onClick={() => muat()} className="bg-white border w-10 rounded-xl text-gray-500" title="Muat ulang"><i className={`fa-solid fa-arrow-rotate-right ${loading ? 'fa-spin' : ''}`}></i></button>
+                <button onClick={() => muat()} className="bg-white border w-10 rounded-xl text-gray-500" title="Muat ulang"><i className={`fa-solid fa-arrow-rotate-right ${loading || segar ? 'fa-spin' : ''}`}></i></button>
               </div>
             </div>
             <div className="bg-white rounded-xl shadow-sm border p-1 flex flex-wrap gap-1 w-fit max-w-full mb-3">
@@ -9951,7 +9967,7 @@
                   <button key={x.id} onClick={() => setPilih(x.id)} className="text-xs font-bold px-3 py-1.5 rounded-full border" style={pilih === x.id ? { background: '#4f46e5', color: '#fff', borderColor: '#4f46e5' } : { background: '#fff', color: '#6b7280' }}>{x.nama}</button>
                 ))}
               </div>
-              <p className="text-xs text-gray-500 mb-3">{c.nama} · {periode}{loading ? ' · memperbarui…' : ''}. Perbandingan dengan {d.hari} hari sebelumnya.</p>
+              <p className="text-xs text-gray-500 mb-3">{c.nama} · {periode}{loading || segar ? ' · memperbarui…' : ''}. Perbandingan dengan {d.hari} hari sebelumnya.</p>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }} className="mb-4">
                 {[['Penjualan', lrRp(c.penjualan), c.penjualan, c.prev.penjualan], ['Laba bersih', lrRp(c.labaBersih), c.labaBersih, c.prev.labaBersih], ['Transaksi', c.trx.toLocaleString('id-ID'), c.trx, c.prev.trx], ['Setoran belum diambil', lrRp(c.setoranBelum), null, null]].map(([a, b, now, prev]) => (
                   <div key={a} className="bg-white border rounded-xl p-3">
