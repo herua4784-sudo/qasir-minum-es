@@ -1871,77 +1871,76 @@
 
     // Slip Gaji per pegawai per bulan, digambar di kanvas (sama persis untuk Cetak dan Unduh PNG).
     // Susunan mengikuti slip gaji manual Owner: logo + alamat, SLIP GAJI, tanggal, tabel shift, total, terbilang, penerima.
-    const SLIP_W = 760, SLIP_H = 470;
-    const slipMuatLogo_ = (settings) => new Promise(res => {
+    // Kop standar Minum.Es (sama dengan slip gaji manual Owner).
+    const KOP_ALAMAT_MINUMES = ['Jl. Kartini RT.01 No.2 Dusun Mantang', 'Desa Loleng, Kec. Kota Bangun, Kaltim. 75561'];
+    const SLIP_W = 745, SLIP_H = 458;
+    // warna: logo berwarna (ikon aplikasi); selain itu logo struk dari pengaturan (hitam-putih) bila ada
+    const slipMuatLogo_ = (settings, warna) => new Promise(res => {
       const u = settings && settings.STORE_LOGO_URL;
-      // logo dari pengaturan hanya dipakai bila sudah berupa data (tidak mengunci kanvas); selain itu ikon aplikasi
-      const src = u && String(u).indexOf('data:') === 0 ? u : 'icon-192.png';
+      const src = !warna && u && String(u).indexOf('data:') === 0 ? u : 'icon-192.png';
       const img = new Image(); img.onload = () => res(img); img.onerror = () => res(null); img.src = src;
     });
-    const slipJabatan_ = (role) => ({ Kasir: 'Staf Outlet', Employee: 'Staf Outlet', Admin: 'Administrator', Administrator: 'Administrator', Owner: 'Pemilik' }[role] || role || 'Staf Outlet');
+    // Jabatan di slip: isian Jabatan pegawai bila ada; kalau kosong "Crew Outlet <nama cabang>".
+    const slipJabatan_ = (data) => {
+      if (data.jabatan) return data.jabatan;
+      if (data.role === 'Owner') return 'Pemilik';
+      if (data.role === 'Rekan Bisnis') return 'Rekan Bisnis';
+      return ('Crew Outlet ' + (data.outlet || '')).trim();
+    };
     const slipTanggal_ = (d) => d.toLocaleDateString('id-ID', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
+    // Tata letak mengikuti SLIP_FENI_PM (745 x 458) titik demi titik.
     const buatSlipGajiCanvas = async (data, settings, skala) => {
       const k = skala || 3;
       const cv = document.createElement('canvas'); cv.width = SLIP_W * k; cv.height = SLIP_H * k;
       const c = cv.getContext('2d'); c.scale(k, k);
       const F = "'Calibri', 'Carlito', 'Segoe UI', Arial, sans-serif";
       const font = (px, gaya) => { c.font = (gaya || '') + ' ' + px + 'px ' + F; };
-      const teks = (t, x, y, rata) => { c.textAlign = rata || 'left'; c.fillText(String(t), x, y); };
-      const garis = (x1, y1, x2, y2, tebal, putus) => { c.beginPath(); c.lineWidth = tebal || 1; c.setLineDash(putus ? [2, 2] : []); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); c.setLineDash([]); };
+      const teks = (t, x, y, rata) => { c.fillStyle = '#000'; c.textAlign = rata || 'left'; c.fillText(String(t), x, y); };
+      const garis = (x1, y1, x2, y2, tebal, putus) => { c.beginPath(); c.strokeStyle = '#000'; c.lineWidth = tebal || 1; c.setLineDash(putus ? [2, 2] : []); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); c.setLineDash([]); };
       const rp = (n) => Number(n || 0).toLocaleString('id-ID');
       c.fillStyle = '#fff'; c.fillRect(0, 0, SLIP_W, SLIP_H);
-      c.fillStyle = '#111'; c.strokeStyle = '#111';
-      c.strokeStyle = '#bbb'; c.strokeRect(0.5, 0.5, SLIP_W - 1, SLIP_H - 1); c.strokeStyle = '#111';
-      const logo = await slipMuatLogo_(settings);
-      const L = 24, R = SLIP_W - 24;
+      c.strokeStyle = '#c8c8c8'; c.lineWidth = 1; c.strokeRect(0.5, 0.5, SLIP_W - 1, SLIP_H - 1);
+      const logoWarna = await slipMuatLogo_(settings, true), logoCap = await slipMuatLogo_(settings, false);
+      const X0 = 30, XR = 710, XA = 700;   // batas kiri/kanan garis dan rata kanan angka
       // kepala
-      if (logo) c.drawImage(logo, L + 8, 16, 58, 58);
-      font(10, 'bold'); teks((settings && settings.STORE_NAME) || 'Minum.Es', L + 37, 86, 'center');
-      font(28, 'bold'); teks('SLIP GAJI', 430, 58, 'center');
-      // alamat: pakai baris dari pengaturan; baris yang terlalu panjang dipecah
-      font(14, 'italic');
-      const alamat = [];
-      String((settings && settings.STORE_ADDRESS) || '').split(/\n+/).map(x => x.trim()).filter(Boolean).forEach(baris => {
-        let cur = '';
-        baris.split(/\s+/).forEach(w => { const t = cur ? cur + ' ' + w : w; if (c.measureText(t).width > 340 && cur) { alamat.push(cur); cur = w; } else cur = t; });
-        if (cur) alamat.push(cur);
-      });
-      alamat.slice(0, 2).forEach((t, i) => teks(t, 102, 86 + i * 19, 'left'));
-      teks('Tanggal * :', 455, 105, 'left');
-      teks(slipTanggal_(data.tanggal || new Date()), R, 105, 'right');
-      garis(98, 112, R, 112, 1);
+      // logo turun sampai tulisan Minum.Es sebaris dengan baris alamat kedua, dekat garis kop
+      if (logoWarna) c.drawImage(logoWarna, 23, 29, 78, 78);   // ikon berbingkai: gelasnya kira-kira 36 x 47 titik
+      font(9, 'bold'); teks('Minum.Es', 62, 106, 'center');
+      font(26.67, 'bold'); teks('SLIP GAJI', 381, 61, 'center');
+      font(14.67, 'italic');
+      teks(KOP_ALAMAT_MINUMES[0], 103, 87); teks(KOP_ALAMAT_MINUMES[1], 103, 106);
+      teks('Tanggal * :', 448, 106); teks(slipTanggal_(data.tanggal || new Date()), XA, 106, 'right');
+      garis(X0, 111.5, XR, 111.5, 1);   // garis kop penuh dari kiri ke kanan
       // identitas
-      font(14); teks('Nama', L + 14, 146); teks(': ' + String(data.name || '').toUpperCase(), 98, 146);
-      teks('Jabatan', L + 14, 166); teks(': ' + slipJabatan_(data.role), 98, 166);
+      font(14.67); teks('Nama', 40, 147); teks(': ' + String(data.name || '').toUpperCase(), 98, 147);
+      teks('Jabatan', 40, 167); teks(': ' + slipJabatan_(data), 98, 167);
       // tabel
-      let y = 192; garis(L + 8, y, R, y, 1.2);
-      font(14, 'bold'); teks('NO.', 60, y + 16, 'center'); teks('K E T E R A N G A N', 102, y + 16); teks('JUMLAH', R, y + 16, 'right');
-      y += 22; garis(L + 8, y, R, y, 1);
+      garis(X0, 191.5, XR, 191.5, 1);
+      font(14.67, 'bold'); teks('NO.', 61, 207, 'center'); teks('K E T E R A N G A N', 102, 207); teks('JUMLAH', XA, 207, 'right');
+      garis(X0, 211.5, XR, 211.5, 1);
       const baris = [
         ['SHIFT 1', data.shift1Count, 'Shift', data.shift1Rate, data.shift1Total],
         ['SHIFT 2', data.shift2Count, 'Shift', data.shift2Rate, data.shift2Total],
         ['SHIFT 1, SHIFT 2', data.doubleCount, 'Shift', data.doubleRate, data.doubleTotal],
         ['UANG MAKAN', data.umCount, 'Hari', data.umRate, data.umTotal],
       ].filter(b => Number(b[1]) > 0);
-      font(14);
-      const nBaris = Math.max(5, baris.length);
+      const nBaris = Math.max(5, baris.length + 1);
+      font(14.67);
       for (let i = 0; i < nBaris; i++) {
-        const b = baris[i], yy = y + 16;
-        if (b) {
-          teks(i + 1, 60, yy, 'center'); teks(b[0], 102, yy); teks(b[1], 362, yy, 'right'); teks(b[2], 405, yy);
-          teks(rp(b[3]), 522, yy, 'right'); teks(rp(b[4]), R, yy, 'right');
-        }
-        y += 21; if (i < nBaris - 1) garis(L + 8, y, R, y, 0.8, true);
+        const y0 = 211.5 + i * 20, yy = y0 + 15, b = baris[i];
+        if (b) { teks(i + 1, 61, yy, 'center'); teks(b[0], 102, yy); teks(b[1], 362, yy, 'right'); teks(b[2], 405, yy); teks(rp(b[3]), 522, yy, 'right'); teks(rp(b[4]), XA, yy, 'right'); }
+        else if (i === baris.length) teks('-', XA, yy, 'right');
+        garis(X0, y0 + 20, XR, y0 + 20, 0.8, true);
       }
-      garis(L + 8, y, R, y, 1.2);
-      y += 22;
-      font(14, 'bold'); teks('TOTAL DITERIMA * :', 402, y); teks(rp(data.total), R, y, 'right');
-      garis(398, y + 6, R, y + 6, 1);
-      font(14, 'bold italic'); teks(data.terbilang || '', R, y + 25, 'right');
+      const yT = 211.5 + nBaris * 20 + 20;
+      garis(X0, yT, XR, yT, 1);
+      font(14.67, 'bold'); teks('TOTAL DITERIMA * :', 402, yT + 15); teks(rp(data.total), XA, yT + 15, 'right');
+      garis(398, yT + 19.5, XR, yT + 19.5, 1);
+      font(14.67, 'bold italic'); teks(data.terbilang || '', XA, yT + 35, 'right');
       // tanda terima
-      font(14); teks('Penerima,', 182, y + 52, 'center');
-      teks(String(data.name || '').toUpperCase(), 182, y + 100, 'center');
-      if (logo) { c.globalAlpha = 0.9; c.drawImage(logo, 488, y + 50, 44, 44); c.globalAlpha = 1; font(8, 'bold'); teks((settings && settings.STORE_NAME) || 'Minum.Es', 510, y + 103, 'center'); }
+      font(14.67); teks('Penerima,', 187, yT + 54, 'center'); teks(String(data.name || '').toUpperCase(), 187, yT + 96, 'center');
+      if (logoCap) c.drawImage(logoCap, 492, yT + 60, 36, 36);
+      font(6.5, 'bold'); teks('Minum.Es', 510, yT + 98, 'center');
       return cv;
     };
     const namaBerkasSlip_ = (data) => ('Slip Gaji ' + String(data.name || '') + ' ' + String(data.monthLabel || '')).replace(/[^\p{L}\p{N} ._-]/gu, '').replace(/\s+/g, ' ').trim();
@@ -1993,7 +1992,7 @@
       const teks = (t, x, y, rata, warna) => { c.fillStyle = warna || '#111'; c.textAlign = rata || 'left'; c.fillText(String(t == null ? '' : t), x, y); };
       const garis = (x1, y1, x2, y2, tebal, warna) => { c.beginPath(); c.strokeStyle = warna || '#111'; c.lineWidth = tebal || 1; c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); };
       c.fillStyle = '#fff'; c.fillRect(0, 0, W, H);
-      const logo = await slipMuatLogo_(settings);
+      const logo = await slipMuatLogo_(settings, true);
       if (logo) c.drawImage(logo, L, 18, 56, 56);
       font(10, 'bold'); teks((settings && settings.STORE_NAME) || 'Minum.Es', L + 28, 86, 'center');
       font(26, 'bold'); teks('REKAP ABSENSI', W / 2, 52, 'center');
@@ -4253,7 +4252,7 @@
        const notify = useNotification();
        
        const [modal, setModal] = useState({ isOpen: false, mode: 'add' });
-       const [formData, setFormData] = useState({ Name: '', Username: '', Password: '', Role: 'Kasir', Branch_ID: '', PIN: '', Shared: false, _hasPIN: false });
+       const [formData, setFormData] = useState({ Name: '', Username: '', Password: '', Role: 'Kasir', Branch_ID: '', PIN: '', Shared: false, _hasPIN: false, Jabatan: '' });
 
        const loadUsers = () => {
          setLoading(true);
@@ -4282,10 +4281,10 @@
              Password: '',
              Role: employee.Role || 'Kasir',
              Branch_ID: employee.Branch_ID || (branches.length > 0 ? branches[0].ID : ''),
-             PIN: '', Shared: !!employee.Shared, _hasPIN: !!employee.HasPIN
+             PIN: '', Shared: !!employee.Shared, _hasPIN: !!employee.HasPIN, Jabatan: employee.Jabatan || ''
            });
          } else {
-           setFormData({ Name: '', Username: '', Password: '', Role: 'Kasir', Branch_ID: branches.length > 0 ? branches[0].ID : '', PIN: '', Shared: false, _hasPIN: false });
+           setFormData({ Name: '', Username: '', Password: '', Role: 'Kasir', Branch_ID: branches.length > 0 ? branches[0].ID : '', PIN: '', Shared: false, _hasPIN: false, Jabatan: '' });
          }
          setModal({ isOpen: true, mode });
        };
@@ -4380,6 +4379,14 @@
                          {branches.map(b => <option key={b.ID} value={b.ID}>{b.Name}</option>)}
                        </select>
                        <p className="text-[10px] text-gray-400 mt-1">Pegawai ini hanya bisa login di cabang yang dipilih di sini.</p>
+                     </div>
+                   )}
+
+                   {formData.Role !== 'Owner' && !formData.Shared && (
+                     <div>
+                       <label className="block text-sm font-semibold text-gray-700 mb-1">Jabatan <span className="font-normal text-gray-400">(tercetak di slip gaji)</span></label>
+                       <input type="text" maxLength={60} value={formData.Jabatan || ''} onChange={e => setFormData({...formData, Jabatan: e.target.value})} className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none text-sm" placeholder={'Crew Outlet ' + (getBranchName(formData.Branch_ID) !== '-' ? getBranchName(formData.Branch_ID) : '(nama cabang)')} />
+                       <p className="text-[10px] text-gray-400 mt-1">Kosongkan agar otomatis "Crew Outlet" dan nama cabangnya. Isi bila berbeda, misal Kepala Outlet.</p>
                      </div>
                    )}
 
@@ -11102,7 +11109,7 @@
         const monthLabel = new Date(month + '-01').toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
         const pg = employees.find(x => x.Username === emp.Username);
         return {
-          role: pg ? pg.Role : '', tanggal: new Date(),
+          role: pg ? pg.Role : '', jabatan: pg ? (pg.Jabatan || '') : '', outlet: getOutlet(emp.Username), tanggal: new Date(),
           name: getName(emp.Username),
           monthLabel: monthLabel,
           shift1Count: emp.Shift1Count, shift1Rate: emp.Rates.Shift_1_Rate, shift1Total: emp.Shift1Total,
