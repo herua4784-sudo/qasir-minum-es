@@ -1910,8 +1910,8 @@
       font(14.67, 'italic');
       teks(KOP_ALAMAT_MINUMES[0], 103, 87); teks(KOP_ALAMAT_MINUMES[1], 103, 106);
       teks('Tanggal :', 448, 106); teks(slipTanggal_(data.tanggal || new Date()), XA, 106, 'right');
-      // garis kop ganda penuh dari kiri ke kanan: atas tebal, bawah tipis
-      garis(X0, 111, XR, 111, 2.2);
+      // garis kop ganda penuh dari kiri ke kanan, keduanya tipis sama
+      garis(X0, 111.5, XR, 111.5, 0.8);
       garis(X0, 114.5, XR, 114.5, 0.8);
       // identitas
       font(14.67); teks('Nama', 40, 147); teks(': ' + String(data.name || '').toUpperCase(), 98, 147);
