@@ -1869,96 +1869,104 @@
       });
     };
 
-    // Cetak Slip Gaji per pegawai per bulan. Format kertas A4 biasa (bukan struk
-    // thermal), mirip pola slip gaji manual yang biasa dipakai Owner.
-    const printSalarySlip = (data, settings) => {
+    // Slip Gaji per pegawai per bulan, digambar di kanvas (sama persis untuk Cetak dan Unduh PNG).
+    // Susunan mengikuti slip gaji manual Owner: logo + alamat, SLIP GAJI, tanggal, tabel shift, total, terbilang, penerima.
+    const SLIP_W = 760, SLIP_H = 470;
+    const slipMuatLogo_ = (settings) => new Promise(res => {
+      const u = settings && settings.STORE_LOGO_URL;
+      // logo dari pengaturan hanya dipakai bila sudah berupa data (tidak mengunci kanvas); selain itu ikon aplikasi
+      const src = u && String(u).indexOf('data:') === 0 ? u : 'icon-192.png';
+      const img = new Image(); img.onload = () => res(img); img.onerror = () => res(null); img.src = src;
+    });
+    const slipJabatan_ = (role) => ({ Kasir: 'Staf Outlet', Employee: 'Staf Outlet', Admin: 'Administrator', Administrator: 'Administrator', Owner: 'Pemilik' }[role] || role || 'Staf Outlet');
+    const slipTanggal_ = (d) => d.toLocaleDateString('id-ID', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
+    const buatSlipGajiCanvas = async (data, settings, skala) => {
+      const k = skala || 3;
+      const cv = document.createElement('canvas'); cv.width = SLIP_W * k; cv.height = SLIP_H * k;
+      const c = cv.getContext('2d'); c.scale(k, k);
+      const F = "'Calibri', 'Carlito', 'Segoe UI', Arial, sans-serif";
+      const font = (px, gaya) => { c.font = (gaya || '') + ' ' + px + 'px ' + F; };
+      const teks = (t, x, y, rata) => { c.textAlign = rata || 'left'; c.fillText(String(t), x, y); };
+      const garis = (x1, y1, x2, y2, tebal, putus) => { c.beginPath(); c.lineWidth = tebal || 1; c.setLineDash(putus ? [2, 2] : []); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); c.setLineDash([]); };
+      const rp = (n) => Number(n || 0).toLocaleString('id-ID');
+      c.fillStyle = '#fff'; c.fillRect(0, 0, SLIP_W, SLIP_H);
+      c.fillStyle = '#111'; c.strokeStyle = '#111';
+      c.strokeStyle = '#bbb'; c.strokeRect(0.5, 0.5, SLIP_W - 1, SLIP_H - 1); c.strokeStyle = '#111';
+      const logo = await slipMuatLogo_(settings);
+      const L = 24, R = SLIP_W - 24;
+      // kepala
+      if (logo) c.drawImage(logo, L + 8, 16, 58, 58);
+      font(10, 'bold'); teks((settings && settings.STORE_NAME) || 'Minum.Es', L + 37, 86, 'center');
+      font(28, 'bold'); teks('SLIP GAJI', 430, 58, 'center');
+      // alamat: pakai baris dari pengaturan; baris yang terlalu panjang dipecah
+      font(14, 'italic');
+      const alamat = [];
+      String((settings && settings.STORE_ADDRESS) || '').split(/\n+/).map(x => x.trim()).filter(Boolean).forEach(baris => {
+        let cur = '';
+        baris.split(/\s+/).forEach(w => { const t = cur ? cur + ' ' + w : w; if (c.measureText(t).width > 340 && cur) { alamat.push(cur); cur = w; } else cur = t; });
+        if (cur) alamat.push(cur);
+      });
+      alamat.slice(0, 2).forEach((t, i) => teks(t, 102, 86 + i * 19, 'left'));
+      teks('Tanggal * :', 455, 105, 'left');
+      teks(slipTanggal_(data.tanggal || new Date()), R, 105, 'right');
+      garis(98, 112, R, 112, 1);
+      // identitas
+      font(14); teks('Nama', L + 14, 146); teks(': ' + String(data.name || '').toUpperCase(), 98, 146);
+      teks('Jabatan', L + 14, 166); teks(': ' + slipJabatan_(data.role), 98, 166);
+      // tabel
+      let y = 192; garis(L + 8, y, R, y, 1.2);
+      font(14, 'bold'); teks('NO.', 60, y + 16, 'center'); teks('K E T E R A N G A N', 102, y + 16); teks('JUMLAH', R, y + 16, 'right');
+      y += 22; garis(L + 8, y, R, y, 1);
+      const baris = [
+        ['SHIFT 1', data.shift1Count, 'Shift', data.shift1Rate, data.shift1Total],
+        ['SHIFT 2', data.shift2Count, 'Shift', data.shift2Rate, data.shift2Total],
+        ['SHIFT 1, SHIFT 2', data.doubleCount, 'Shift', data.doubleRate, data.doubleTotal],
+        ['UANG MAKAN', data.umCount, 'Hari', data.umRate, data.umTotal],
+      ].filter(b => Number(b[1]) > 0);
+      font(14);
+      const nBaris = Math.max(5, baris.length);
+      for (let i = 0; i < nBaris; i++) {
+        const b = baris[i], yy = y + 16;
+        if (b) {
+          teks(i + 1, 60, yy, 'center'); teks(b[0], 102, yy); teks(b[1], 362, yy, 'right'); teks(b[2], 405, yy);
+          teks(rp(b[3]), 522, yy, 'right'); teks(rp(b[4]), R, yy, 'right');
+        }
+        y += 21; if (i < nBaris - 1) garis(L + 8, y, R, y, 0.8, true);
+      }
+      garis(L + 8, y, R, y, 1.2);
+      y += 22;
+      font(14, 'bold'); teks('TOTAL DITERIMA * :', 402, y); teks(rp(data.total), R, y, 'right');
+      garis(398, y + 6, R, y + 6, 1);
+      font(14, 'bold italic'); teks(data.terbilang || '', R, y + 25, 'right');
+      // tanda terima
+      font(14); teks('Penerima,', 182, y + 52, 'center');
+      teks(String(data.name || '').toUpperCase(), 182, y + 100, 'center');
+      if (logo) { c.globalAlpha = 0.9; c.drawImage(logo, 488, y + 50, 44, 44); c.globalAlpha = 1; font(8, 'bold'); teks((settings && settings.STORE_NAME) || 'Minum.Es', 510, y + 103, 'center'); }
+      return cv;
+    };
+    const namaBerkasSlip_ = (data) => ('Slip Gaji ' + String(data.name || '') + ' ' + String(data.monthLabel || '')).replace(/[^\p{L}\p{N} ._-]/gu, '').replace(/\s+/g, ' ').trim();
+    const printSalarySlip = async (data, settings) => {
+      const cv = await buatSlipGajiCanvas(data, settings, 3);
       let iframe = document.getElementById('salary-slip-print-iframe');
       if (!iframe) {
-        iframe = document.createElement('iframe');
-        iframe.id = 'salary-slip-print-iframe';
-        iframe.style.position = 'fixed';
-        iframe.style.right = '0';
-        iframe.style.bottom = '0';
-        iframe.style.width = '0';
-        iframe.style.height = '0';
-        iframe.style.border = '0';
+        iframe = document.createElement('iframe'); iframe.id = 'salary-slip-print-iframe';
+        Object.assign(iframe.style, { position: 'fixed', right: '0', bottom: '0', width: '0', height: '0', border: '0' });
         document.body.appendChild(iframe);
       }
-
-      const storeName = (settings && settings.STORE_NAME) || 'Qasir Minum.Es';
-
-      const row = (label, count, rate, total) => count > 0 ? `
-        <tr>
-          <td style="padding:6px 8px; border-bottom:1px solid #e2e8f0;">${label}</td>
-          <td style="padding:6px 8px; border-bottom:1px solid #e2e8f0; text-align:center;">${count}x</td>
-          <td style="padding:6px 8px; border-bottom:1px solid #e2e8f0; text-align:right;">Rp ${Number(rate).toLocaleString('id-ID')}</td>
-          <td style="padding:6px 8px; border-bottom:1px solid #e2e8f0; text-align:right; font-weight:700;">Rp ${Number(total).toLocaleString('id-ID')}</td>
-        </tr>
-      ` : '';
-
-      const docContent = `
-        <html>
-        <head>
-          <title>Slip Gaji</title>
-          <style>
-            @page { size: A4; margin: 18mm; }
-            body { font-family: 'Arial', 'Helvetica', sans-serif; color: #1e293b; }
-            h1 { font-size: 18px; margin-bottom: 2px; }
-            .meta { font-size: 12px; color: #475569; margin-bottom: 18px; line-height: 1.6; }
-            table { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 16px; }
-            th { text-align: left; background: #f1f5f9; padding: 8px; border-bottom: 2px solid #cbd5e1; }
-            .total-row td { padding: 10px 8px; font-weight: 900; font-size: 15px; border-top: 2px solid #1e293b; }
-            .terbilang { font-style: italic; font-size: 12px; color: #475569; margin-bottom: 30px; }
-            .ttd { display:flex; justify-content: space-between; margin-top: 40px; font-size: 12px; text-align: center; }
-            .ttd div { width: 180px; }
-            .ttd-line { margin-top: 60px; border-top: 1px solid #1e293b; padding-top: 4px; }
-          </style>
-        </head>
-        <body>
-          <h1>${storeName} — Slip Gaji</h1>
-          <div class="meta">
-            Nama: <b>${data.name}</b><br/>
-            Periode: ${data.monthLabel}
-          </div>
-          <table>
-            <thead>
-              <tr><th>Keterangan</th><th style="text-align:center;">Jumlah</th><th style="text-align:right;">Tarif</th><th style="text-align:right;">Subtotal</th></tr>
-            </thead>
-            <tbody>
-              ${row('Shift 1', data.shift1Count, data.shift1Rate, data.shift1Total)}
-              ${row('Shift 2', data.shift2Count, data.shift2Rate, data.shift2Total)}
-              ${row('Shift 1 & 2 (Gabungan)', data.doubleCount, data.doubleRate, data.doubleTotal)}
-              ${row('Uang Makan', data.umCount, data.umRate, data.umTotal)}
-              <tr class="total-row">
-                <td colspan="3">TOTAL DITERIMA</td>
-                <td style="text-align:right;">Rp ${Number(data.total).toLocaleString('id-ID')}</td>
-              </tr>
-            </tbody>
-          </table>
-          <div class="terbilang">Terbilang: ${data.terbilang}</div>
-          <div class="ttd">
-            <div>
-              <div class="ttd-line">Penerima</div>
-            </div>
-            <div>
-              <div class="ttd-line">Diserahkan Oleh</div>
-            </div>
-          </div>
-        </body>
-        </html>
-      `;
-
       const doc = iframe.contentWindow.document;
       doc.open();
-      doc.write(docContent);
+      doc.write('<html><head><title>' + namaBerkasSlip_(data) + '</title><style>@page{size:A4;margin:12mm}body{margin:0}img{width:100%;display:block}</style></head><body><img id="s" src="' + cv.toDataURL('image/png') + '"/></body></html>');
       doc.close();
-
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          iframe.contentWindow.focus();
-          iframe.contentWindow.print();
-        });
-      });
+      const img = doc.getElementById('s');
+      const cetak = () => requestAnimationFrame(() => { iframe.contentWindow.focus(); iframe.contentWindow.print(); });
+      if (img.complete) cetak(); else img.onload = cetak;
+    };
+    const downloadSalarySlipPng = async (data, settings) => {
+      const cv = await buatSlipGajiCanvas(data, settings, 3);
+      await new Promise(res => cv.toBlob(blob => {
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = namaBerkasSlip_(data) + '.png';
+        document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); res();
+      }, 'image/png'));
     };
 
     // Cetak Laporan Absensi (Per Cabang / Per Orang / Per Bulan)
@@ -11017,9 +11025,11 @@
         });
       };
 
-      const handlePrintSlip = (emp) => {
+      const dataSlip = (emp) => {
         const monthLabel = new Date(month + '-01').toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
-        printSalarySlip({
+        const pg = employees.find(x => x.Username === emp.Username);
+        return {
+          role: pg ? pg.Role : '', tanggal: new Date(),
           name: getName(emp.Username),
           monthLabel: monthLabel,
           shift1Count: emp.Shift1Count, shift1Rate: emp.Rates.Shift_1_Rate, shift1Total: emp.Shift1Total,
@@ -11027,8 +11037,10 @@
           doubleCount: emp.DoubleCount, doubleRate: emp.Rates.Double_Shift_Rate, doubleTotal: emp.DoubleTotal,
           umCount: emp.UangMakanCount, umRate: emp.Rates.Uang_Makan_Rate, umTotal: emp.UangMakanTotal,
           total: emp.Total, terbilang: emp.TotalTerbilang
-        }, settings);
+        };
       };
+      const handlePrintSlip = (emp) => printSalarySlip(dataSlip(emp), settings);
+      const handleDownloadSlip = (emp) => downloadSalarySlipPng(dataSlip(emp), settings).catch(err => notify.alert('Gagal membuat gambar slip: ' + err.message, 'Gagal', 'error'));
 
       return (
         <div className="p-6 h-full flex flex-col overflow-y-auto">
@@ -11330,9 +11342,14 @@
                               </td>
                               <td className="p-4 font-bold text-emerald-600">Rp {emp.Total.toLocaleString('id-ID')}</td>
                               <td className="p-4 text-center">
-                                <button onClick={() => handlePrintSlip(emp)} className="text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors">
-                                  <i className="fa-solid fa-print mr-1"></i>Slip
-                                </button>
+                                <div className="flex items-center justify-center gap-1.5">
+                                  <button onClick={() => handlePrintSlip(emp)} title="Cetak slip gaji" className="text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap">
+                                    <i className="fa-solid fa-print mr-1"></i>Cetak
+                                  </button>
+                                  <button onClick={() => handleDownloadSlip(emp)} title="Unduh slip gaji sebagai gambar PNG" className="text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap">
+                                    <i className="fa-solid fa-download mr-1"></i>PNG
+                                  </button>
+                                </div>
                               </td>
                             </tr>
                             {isExpanded && (
