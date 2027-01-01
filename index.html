@@ -1969,6 +1969,79 @@
       }, 'image/png'));
     };
 
+    // Rekap Absensi & Ketepatan Waktu sebagai gambar PNG (kop sama dengan slip gaji).
+    const unduhRekapAbsensiPng = async (meta, ringkas, rows, settings) => {
+      const W = 1100, k = 2, rowH = 24, F = "'Calibri', 'Carlito', 'Segoe UI', Arial, sans-serif";
+      const L = 28, R = W - 28;
+      const kol = [['Tanggal', L + 6], ['Pegawai', L + 96], ['Keterangan', L + 225], ['Masuk', L + 350], ['Status Masuk', L + 410, 300], ['Pulang', L + 725], ['Status Pulang', L + 785, R - (L + 785) - 4]];
+      // status panjang: dipecah jadi dua baris supaya tidak menabrak kolom sebelahnya
+      const ukur = document.createElement('canvas').getContext('2d');
+      const pecah = (t, lebar) => {
+        ukur.font = '12.5px ' + F; t = String(t == null ? '' : t);
+        if (ukur.measureText(t).width <= lebar) return [t];
+        const out = []; let cur = '';
+        t.split(/\s+/).forEach(w => { const u = cur ? cur + ' ' + w : w; if (ukur.measureText(u).width > lebar && cur) { out.push(cur); cur = w; } else cur = u; });
+        if (cur) out.push(cur);
+        return out.slice(0, 2);
+      };
+      const siap = rows.map(rw => { const a = pecah(rw.StatusMasuk, kol[4][2]), b = pecah(rw.StatusPulang, kol[6][2]); return { rw, a, b, h: Math.max(a.length, b.length) > 1 ? 38 : rowH }; });
+      const nRingkas = ringkas.length, tinggiRingkas = nRingkas ? 34 + Math.ceil(nRingkas / 3) * 92 : 0;
+      const H = 150 + tinggiRingkas + 40 + (siap.length ? siap.reduce((t, x) => t + x.h, 0) : rowH) + 50;
+      const cv = document.createElement('canvas'); cv.width = W * k; cv.height = H * k;
+      const c = cv.getContext('2d'); c.scale(k, k);
+      const font = (px, g) => { c.font = (g || '') + ' ' + px + 'px ' + F; };
+      const teks = (t, x, y, rata, warna) => { c.fillStyle = warna || '#111'; c.textAlign = rata || 'left'; c.fillText(String(t == null ? '' : t), x, y); };
+      const garis = (x1, y1, x2, y2, tebal, warna) => { c.beginPath(); c.strokeStyle = warna || '#111'; c.lineWidth = tebal || 1; c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); };
+      c.fillStyle = '#fff'; c.fillRect(0, 0, W, H);
+      const logo = await slipMuatLogo_(settings);
+      if (logo) c.drawImage(logo, L, 18, 56, 56);
+      font(10, 'bold'); teks((settings && settings.STORE_NAME) || 'Minum.Es', L + 28, 86, 'center');
+      font(26, 'bold'); teks('REKAP ABSENSI', W / 2, 52, 'center');
+      font(14, 'italic'); teks('Absensi & Ketepatan Waktu', W / 2, 74, 'center', '#444');
+      garis(L, 100, R, 100, 1.2);
+      font(14); teks('Periode', L, 124); teks(': ' + meta.bulan, L + 70, 124);
+      teks('Pegawai', L + 380, 124); teks(': ' + meta.pegawai, L + 450, 124);
+      teks('Outlet', L + 780, 124); teks(': ' + meta.cabang, L + 835, 124);
+      let y = 146;
+      // ringkasan per pegawai
+      if (nRingkas) {
+        font(14, 'bold'); teks('Ringkasan', L, y + 14); y += 26;
+        const kw = (R - L - 20) / 3;
+        ringkas.forEach((g, i) => {
+          const x = L + (i % 3) * (kw + 10), yy = y + Math.floor(i / 3) * 92;
+          c.strokeStyle = '#d4d4d8'; c.lineWidth = 1; c.strokeRect(x + 0.5, yy + 0.5, kw, 82);
+          font(14, 'bold'); teks(g.nama, x + 10, yy + 19);
+          font(12.5);
+          [['Shift 1', g.shift1], ['Shift 2', g.shift2], ['Shift 1 & 2', g.double]].forEach(([a, b], j) => { teks(a, x + 10, yy + 38 + j * 14, 'left', '#555'); teks(b + 'x', x + kw - 10, yy + 38 + j * 14, 'right'); });
+          if (g.terlambat > 0) { font(12.5, 'bold'); teks('Terlambat ' + g.terlambat + 'x', x + kw - 10, yy + 19, 'right', '#dc2626'); }
+        });
+        y += Math.ceil(nRingkas / 3) * 92 + 8;
+      }
+      // tabel
+      garis(L, y, R, y, 1.2);
+      font(13, 'bold'); kol.forEach(([a, x]) => teks(a, x, y + 17));
+      y += 24; garis(L, y, R, y, 1);
+      const warnaStatus = (st) => String(st).indexOf('Absen tepat waktu') === 0 ? '#047857' : st === 'Belum Clock Out' ? '#9ca3af' : '#dc2626';
+      if (!rows.length) { font(13, 'italic'); teks('Belum ada data absensi pada periode ini.', W / 2, y + 17, 'center', '#888'); y += rowH; }
+      siap.forEach(({ rw, a, b, h }, i) => {
+        if (i % 2) { c.fillStyle = '#f8fafc'; c.fillRect(L, y, R - L, h); }
+        const yy = y + 16;
+        font(13); teks(rw.Date, kol[0][1], yy); font(13, 'bold'); teks(rw.nama, kol[1][1], yy);
+        font(12.5, 'bold'); teks(rw.Keterangan, kol[2][1], yy, 'left', '#4338ca');
+        font(13); teks(rw.JamMasuk, kol[3][1], yy); teks(rw.JamPulang, kol[5][1], yy);
+        const tulisStatus = (baris, st, x) => { font(12.5, String(st).indexOf('Absen tepat waktu') === 0 ? '' : 'bold'); baris.forEach((t, j) => teks(t, x, yy + j * 15, 'left', warnaStatus(st))); };
+        tulisStatus(a, rw.StatusMasuk, kol[4][1]); tulisStatus(b, rw.StatusPulang, kol[6][1]);
+        y += h; garis(L, y, R, y, 0.5, '#e5e7eb');
+      });
+      garis(L, y, R, y, 1.2);
+      font(11, 'italic'); teks('Dibuat ' + slipTanggal_(new Date()) + ' · ' + rows.length + ' hari kerja', R, y + 20, 'right', '#666');
+      const nama = ('Rekap Absensi ' + meta.pegawai + ' ' + meta.bulan).replace(/[^\p{L}\p{N} ._-]/gu, '').replace(/\s+/g, ' ').trim();
+      await new Promise(res => cv.toBlob(blob => {
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nama + '.png';
+        document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); res();
+      }, 'image/png'));
+    };
+
     // Cetak Laporan Absensi (Per Cabang / Per Orang / Per Bulan)
     const printAttendanceReport = (rows, meta, settings) => {
       let iframe = document.getElementById('attendance-print-iframe');
@@ -11040,6 +11113,14 @@
         };
       };
       const handlePrintSlip = (emp) => printSalarySlip(dataSlip(emp), settings);
+      const handleDownloadAbsensi = () => {
+        const bulan = new Date(month + '-01').toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+        const pegawai = filterUsername === 'ALL' ? 'Semua Pegawai' : getName(filterUsername);
+        const cabang = allowBranchFilter ? (viewBranchId === 'ALL' ? 'Semua Cabang' : ((branchList.find(b => b.ID === viewBranchId) || {}).Name || viewBranchId)) : ((branch && branch.Name) || '-');
+        const ringkas = Object.keys(summaryByUser).map(u => ({ nama: getName(u), ...summaryByUser[u] }));
+        const rows = displayed.map(x => ({ ...x, nama: getName(x.Username) }));
+        unduhRekapAbsensiPng({ bulan, pegawai, cabang }, ringkas, rows, settings).catch(err => notify.alert('Gagal membuat gambar rekap: ' + err.message, 'Gagal', 'error'));
+      };
       const handleDownloadSlip = (emp) => downloadSalarySlipPng(dataSlip(emp), settings).catch(err => notify.alert('Gagal membuat gambar slip: ' + err.message, 'Gagal', 'error'));
 
       return (
@@ -11072,6 +11153,11 @@
               </select>
             )}
 
+            {subTab === 'absensi' && (
+              <button onClick={handleDownloadAbsensi} disabled={loading || displayed.length === 0} className="ml-auto bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 disabled:opacity-50 px-4 py-2 rounded-xl text-sm font-bold transition-colors whitespace-nowrap" title="Unduh rekap absensi yang sedang tampil sebagai gambar PNG">
+                <i className="fa-solid fa-download mr-1.5"></i>Unduh PNG
+              </button>
+            )}
             {subTab === 'gaji' && !readOnly && (
               <div className="flex gap-2 ml-auto">
                 <button onClick={openUmModal} className="bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-700 px-4 py-2 rounded-xl text-sm font-bold transition-colors">
