@@ -1943,7 +1943,7 @@
       font(6.5, 'bold'); teks('Minum.Es', 510, yT + 98, 'center');
       return cv;
     };
-    const namaBerkasSlip_ = (data) => ('Slip Gaji ' + String(data.name || '') + ' ' + String(data.monthLabel || '')).replace(/[^\p{L}\p{N} ._-]/gu, '').replace(/\s+/g, ' ').trim();
+    const namaBerkasSlip_ = (data) => ('Slip Gaji ' + String(data.name || '') + ' ' + String(data.outlet || '') + ' ' + String(data.monthLabel || '')).replace(/[^\p{L}\p{N} ._-]/gu, '').replace(/\s+/g, ' ').trim();
     const printSalarySlip = async (data, settings) => {
       const cv = await buatSlipGajiCanvas(data, settings, 3);
       let iframe = document.getElementById('salary-slip-print-iframe');
@@ -2034,7 +2034,9 @@
       });
       garis(L, y, R, y, 1.2);
       font(11, 'italic'); teks('Dibuat ' + slipTanggal_(new Date()) + ' · ' + rows.length + ' hari kerja', R, y + 20, 'right', '#666');
-      const nama = ('Rekap Absensi ' + meta.pegawai + ' ' + meta.bulan).replace(/[^\p{L}\p{N} ._-]/gu, '').replace(/\s+/g, ' ').trim();
+      // nama outlet ikut di nama berkas; bila semua pegawai, pakai outlet yang dipilih
+      const outletNama = meta.outlet || (meta.cabang && meta.cabang !== '-' ? meta.cabang : '');
+      const nama = ('Rekap Absensi ' + meta.pegawai + ' ' + outletNama + ' ' + meta.bulan).replace(/[^\p{L}\p{N} ._-]/gu, '').replace(/\s+/g, ' ').trim();
       await new Promise(res => cv.toBlob(blob => {
         const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nama + '.png';
         document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); res();
@@ -11126,7 +11128,8 @@
         const cabang = allowBranchFilter ? (viewBranchId === 'ALL' ? 'Semua Cabang' : ((branchList.find(b => b.ID === viewBranchId) || {}).Name || viewBranchId)) : ((branch && branch.Name) || '-');
         const ringkas = Object.keys(summaryByUser).map(u => ({ nama: getName(u), ...summaryByUser[u] }));
         const rows = displayed.map(x => ({ ...x, nama: getName(x.Username) }));
-        unduhRekapAbsensiPng({ bulan, pegawai, cabang }, ringkas, rows, settings).catch(err => notify.alert('Gagal membuat gambar rekap: ' + err.message, 'Gagal', 'error'));
+        const outlet = filterUsername === 'ALL' ? '' : getOutlet(filterUsername);
+        unduhRekapAbsensiPng({ bulan, pegawai, cabang, outlet }, ringkas, rows, settings).catch(err => notify.alert('Gagal membuat gambar rekap: ' + err.message, 'Gagal', 'error'));
       };
       const handleDownloadSlip = (emp) => downloadSalarySlipPng(dataSlip(emp), settings).catch(err => notify.alert('Gagal membuat gambar slip: ' + err.message, 'Gagal', 'error'));
 
