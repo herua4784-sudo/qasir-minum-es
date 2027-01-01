@@ -1880,12 +1880,12 @@
       const src = !warna && u && String(u).indexOf('data:') === 0 ? u : 'icon-192.png';
       const img = new Image(); img.onload = () => res(img); img.onerror = () => res(null); img.src = src;
     });
-    // Jabatan di slip: isian Jabatan pegawai bila ada; kalau kosong "Crew Outlet <nama cabang>".
+    // Baris "Crew" di slip: isian Jabatan pegawai bila ada; kalau kosong "Outlet <nama cabang>".
     const slipJabatan_ = (data) => {
       if (data.jabatan) return data.jabatan;
       if (data.role === 'Owner') return 'Pemilik';
       if (data.role === 'Rekan Bisnis') return 'Rekan Bisnis';
-      return ('Crew Outlet ' + (data.outlet || '')).trim();
+      return ('Outlet ' + (data.outlet || '')).trim();
     };
     const slipTanggal_ = (d) => d.toLocaleDateString('id-ID', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
     // Tata letak mengikuti SLIP_FENI_PM (745 x 458) titik demi titik.
@@ -1906,14 +1906,16 @@
       // logo turun sampai tulisan Minum.Es sebaris dengan baris alamat kedua, dekat garis kop
       if (logoWarna) c.drawImage(logoWarna, 23, 29, 78, 78);   // ikon berbingkai: gelasnya kira-kira 36 x 47 titik
       font(9, 'bold'); teks('Minum.Es', 62, 106, 'center');
-      font(26.67, 'bold'); teks('SLIP GAJI', 381, 61, 'center');
+      font(26.67, 'bold'); teks('SLIP GAJI', 381, 54, 'center');
       font(14.67, 'italic');
       teks(KOP_ALAMAT_MINUMES[0], 103, 87); teks(KOP_ALAMAT_MINUMES[1], 103, 106);
-      teks('Tanggal * :', 448, 106); teks(slipTanggal_(data.tanggal || new Date()), XA, 106, 'right');
-      garis(X0, 111.5, XR, 111.5, 1);   // garis kop penuh dari kiri ke kanan
+      teks('Tanggal :', 448, 106); teks(slipTanggal_(data.tanggal || new Date()), XA, 106, 'right');
+      // garis kop ganda penuh dari kiri ke kanan: atas tebal, bawah tipis
+      garis(X0, 111, XR, 111, 2.2);
+      garis(X0, 114.5, XR, 114.5, 0.8);
       // identitas
       font(14.67); teks('Nama', 40, 147); teks(': ' + String(data.name || '').toUpperCase(), 98, 147);
-      teks('Jabatan', 40, 167); teks(': ' + slipJabatan_(data), 98, 167);
+      teks('Crew', 40, 167); teks(': ' + slipJabatan_(data), 98, 167);
       // tabel
       garis(X0, 191.5, XR, 191.5, 1);
       font(14.67, 'bold'); teks('NO.', 61, 207, 'center'); teks('K E T E R A N G A N', 102, 207); teks('JUMLAH', XA, 207, 'right');
@@ -1934,7 +1936,7 @@
       }
       const yT = 211.5 + nBaris * 20 + 20;
       garis(X0, yT, XR, yT, 1);
-      font(14.67, 'bold'); teks('TOTAL DITERIMA * :', 402, yT + 15); teks(rp(data.total), XA, yT + 15, 'right');
+      font(14.67, 'bold'); teks('TOTAL DITERIMA :', 402, yT + 15); teks(rp(data.total), XA, yT + 15, 'right');
       garis(398, yT + 19.5, XR, yT + 19.5, 1);
       font(14.67, 'bold italic'); teks(data.terbilang || '', XA, yT + 35, 'right');
       // tanda terima
@@ -4387,8 +4389,8 @@
                    {formData.Role !== 'Owner' && !formData.Shared && (
                      <div>
                        <label className="block text-sm font-semibold text-gray-700 mb-1">Jabatan <span className="font-normal text-gray-400">(tercetak di slip gaji)</span></label>
-                       <input type="text" maxLength={60} value={formData.Jabatan || ''} onChange={e => setFormData({...formData, Jabatan: e.target.value})} className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none text-sm" placeholder={'Crew Outlet ' + (getBranchName(formData.Branch_ID) !== '-' ? getBranchName(formData.Branch_ID) : '(nama cabang)')} />
-                       <p className="text-[10px] text-gray-400 mt-1">Kosongkan agar otomatis "Crew Outlet" dan nama cabangnya. Isi bila berbeda, misal Kepala Outlet.</p>
+                       <input type="text" maxLength={60} value={formData.Jabatan || ''} onChange={e => setFormData({...formData, Jabatan: e.target.value})} className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none text-sm" placeholder={'Outlet ' + (getBranchName(formData.Branch_ID) !== '-' ? getBranchName(formData.Branch_ID) : '(nama cabang)')} />
+                       <p className="text-[10px] text-gray-400 mt-1">Tercetak di baris "Crew" pada slip gaji. Kosongkan agar otomatis "Outlet" dan nama cabangnya. Isi bila berbeda, misal Kepala Outlet.</p>
                      </div>
                    )}
 
