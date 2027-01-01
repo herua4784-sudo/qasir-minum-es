@@ -2045,6 +2045,43 @@
       }, 'image/png'));
     };
 
+    // Tombol pilih shift saat absen masuk. Mencegah salah pilih:
+    // - shift yang sesuai jam sekarang ditaruh paling atas dan ditandai "Sesuai jam sekarang";
+    // - Shift 1 dan Shift 1 & 2 tidak bisa dipilih setelah jam 13.00 (jadwalnya mulai 08.00);
+    // - Shift 2 sebelum jam 11.00 minta konfirmasi dulu.
+    function TombolShift({ onPilih, disabled, gaya }) {
+      const notify = useNotification();
+      const now = new Date(), m = now.getHours() * 60 + now.getMinutes();
+      const jam = String(now.getHours()).padStart(2, '0') + '.' + String(now.getMinutes()).padStart(2, '0');
+      const lewat = m >= 780, saran = lewat ? 'SHIFT 2' : 'SHIFT 1';
+      const daftar = [
+        { v: 'SHIFT 1', t: 'Shift 1', k: '08.00 - 16.00', tutup: lewat },
+        { v: 'SHIFT 2', t: 'Shift 2', k: '15.00 - 22.00', tutup: false },
+        { v: 'SHIFT 1, SHIFT 2', t: 'Shift 1 & 2', k: '08.00 - 22.00 (kerja penuh)', tutup: lewat },
+      ].sort((a, b) => (b.v === saran) - (a.v === saran));
+      const pilih = (d) => {
+        if (d.tutup) { notify.alert('Sekarang jam ' + jam + '. ' + d.t + ' dimulai jam 08.00, jadi tidak bisa dipilih setelah jam 13.00. Pilih Shift 2.', 'Pilih Shift 2', 'error'); return; }
+        if (d.v === 'SHIFT 2' && m < 660) { notify.confirm('Sekarang jam ' + jam + ', sedangkan Shift 2 mulai jam 15.00. Yakin memilih Shift 2, bukan Shift 1?', () => onPilih(d.v)); return; }
+        onPilih(d.v);
+      };
+      return (
+        <>
+          {daftar.map(d => {
+            const cocok = d.v === saran && !d.tutup;
+            const cls = gaya === 'gelap'
+              ? `w-full text-white font-bold py-3 rounded-xl text-left px-4 disabled:bg-gray-300 ${d.tutup ? 'bg-gray-300' : cocok ? 'bg-emerald-600 ring-2 ring-emerald-300' : 'bg-emerald-500'}`
+              : `w-full border font-bold py-3.5 rounded-xl transition-colors text-left px-4 ${d.tutup ? 'bg-gray-50 text-gray-400' : cocok ? 'bg-emerald-50 border-emerald-400 text-emerald-800' : 'bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 text-gray-700'}`;
+            return (
+              <button key={d.v} type="button" disabled={disabled} onClick={() => pilih(d)} className={cls}>
+                <span className="block">{d.t}{cocok && <span className={`ml-2 text-[10px] font-bold px-1.5 py-0.5 rounded ${gaya === 'gelap' ? 'bg-white/25' : 'bg-emerald-600 text-white'}`}>Sesuai jam sekarang</span>}</span>
+                <span className={`text-xs font-normal ${gaya === 'gelap' ? 'opacity-80' : 'text-gray-400'}`}>{d.tutup ? 'Sudah lewat jam 13.00' : d.k}</span>
+              </button>
+            );
+          })}
+        </>
+      );
+    }
+
     // Cetak Laporan Absensi (Per Cabang / Per Orang / Per Bulan)
     const printAttendanceReport = (rows, meta, settings) => {
       let iframe = document.getElementById('attendance-print-iframe');
@@ -10595,9 +10632,7 @@
                   {err && <p className="text-xs font-bold text-center" style={{ color: '#e11d48' }}>{err}</p>}
                   {!sel.OnShift ? (
                     <div className="space-y-2">
-                      <button disabled={busy || pin.length < 4} onClick={() => doAbsen('Clock In', 'SHIFT 1')} className="w-full bg-emerald-500 disabled:bg-gray-300 text-white font-bold py-3 rounded-xl text-left px-4">Mulai Shift 1 <span className="text-xs font-normal opacity-80 ml-1">08:00 - 16:00</span></button>
-                      <button disabled={busy || pin.length < 4} onClick={() => doAbsen('Clock In', 'SHIFT 2')} className="w-full bg-emerald-500 disabled:bg-gray-300 text-white font-bold py-3 rounded-xl text-left px-4">Mulai Shift 2 <span className="text-xs font-normal opacity-80 ml-1">15:00 - 22:00</span></button>
-                      <button disabled={busy || pin.length < 4} onClick={() => doAbsen('Clock In', 'SHIFT 1, SHIFT 2')} className="w-full bg-emerald-600 disabled:bg-gray-300 text-white font-bold py-3 rounded-xl text-left px-4">Shift 1 & 2 <span className="text-xs font-normal opacity-80 ml-1">kerja penuh</span></button>
+                      <TombolShift gaya="gelap" disabled={busy || pin.length < 4} onPilih={v => doAbsen('Clock In', v)} />
                     </div>
                   ) : (
                     <button disabled={busy || pin.length < 4} onClick={() => doAbsen('Clock Out')} className="w-full bg-rose-500 disabled:bg-gray-300 text-white font-bold py-3 rounded-xl"><i className="fa-solid fa-right-from-bracket mr-2"></i>Selesai Shift</button>
@@ -10781,18 +10816,7 @@
                   <p className="text-gray-500 text-sm mt-1">Shift yang akan Anda kerjakan hari ini.</p>
                 </div>
                 <div className="p-5 space-y-2.5">
-                  <button onClick={() => handlePilihShift('SHIFT 1')} disabled={loading} className="w-full bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 border text-gray-700 font-bold py-3.5 rounded-xl transition-colors text-left px-4">
-                    <span className="block">Shift 1</span>
-                    <span className="text-xs text-gray-400 font-normal">08:00 - 16:00</span>
-                  </button>
-                  <button onClick={() => handlePilihShift('SHIFT 2')} disabled={loading} className="w-full bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 border text-gray-700 font-bold py-3.5 rounded-xl transition-colors text-left px-4">
-                    <span className="block">Shift 2</span>
-                    <span className="text-xs text-gray-400 font-normal">15:00 - 22:00</span>
-                  </button>
-                  <button onClick={() => handlePilihShift('SHIFT 1, SHIFT 2')} disabled={loading} className="w-full bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 border text-gray-700 font-bold py-3.5 rounded-xl transition-colors text-left px-4">
-                    <span className="block">Shift 1 & 2</span>
-                    <span className="text-xs text-gray-400 font-normal">08:00 - 22:00 (Kerja Penuh)</span>
-                  </button>
+                  <TombolShift gaya="terang" disabled={loading} onPilih={v => handlePilihShift(v)} />
                   <button onClick={() => setShiftModalOpen(false)} className="w-full text-gray-500 font-bold py-2 text-sm mt-1">Batal</button>
                 </div>
               </div>
@@ -11094,6 +11118,24 @@
       };
 
       // Hapus catatan absensi (Clock In/Out dkk) milik satu pegawai pada satu tanggal,
+      // Ubah shift satu hari (Owner): menggantikan shift yang dipilih pegawai saat absen.
+      const [ubahShift, setUbahShift] = useState(null);   // baris yang sedang diubah
+      const [simpanShift, setSimpanShift] = useState(false);
+      const handleUbahShift = async (shift) => {
+        if (!ubahShift) return;
+        setSimpanShift(true);
+        let oleh = '';
+        try { const ss = JSON.parse(localStorage.getItem('qasir_minumes_session') || '{}'); oleh = (ss.user && ss.user.name) || ''; } catch (e) {}
+        try {
+          const res = await runGoogleScript('ubahShiftHari', ubahShift.Username, ubahShift.DateKey, shift, oleh);
+          if (res && res.success) {
+            notify.alert(shift === 'OTOMATIS' ? 'Shift ' + getName(ubahShift.Username) + ' tanggal ' + ubahShift.Date + ' kembali mengikuti pilihan saat absen.' : 'Shift ' + getName(ubahShift.Username) + ' tanggal ' + ubahShift.Date + ' diubah menjadi ' + shift + '. Rekap Gaji ikut menyesuaikan.', 'Shift Diubah', 'success');
+            setUbahShift(null); loadRecap(); loadPayroll();
+          } else notify.alert('Gagal mengubah shift: ' + ((res && res.message) || ''), 'Gagal', 'error');
+        } catch (e) { notify.alert('Masalah koneksi ke server.', 'Gagal', 'error'); }
+        setSimpanShift(false);
+      };
+
       // dipakai kalau shift-nya salah (misal salah pilih shift, atau salah pencet).
       const handleDeleteShiftDay = (r) => {
         notify.confirm(`Hapus seluruh catatan absensi "${getName(r.Username)}" pada ${r.Date}? Ini akan menghapus Clock In/Out/Istirahat hari itu, dan otomatis mengurangi Rekap Gaji.`, async () => {
@@ -11181,6 +11223,27 @@
               </div>
             )}
           </div>
+
+          {ubahShift && (
+            <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+              <div className="bg-white rounded-2xl shadow-2xl w-full max-w-xs overflow-hidden">
+                <div className="p-5 border-b">
+                  <h3 className="font-bold text-lg text-gray-800">Ubah Shift</h3>
+                  <p className="text-sm text-gray-500 mt-1">{getName(ubahShift.Username)}, {ubahShift.Date}. Masuk {ubahShift.JamMasuk}, pulang {ubahShift.JamPulang || '-'}.</p>
+                  <p className="text-xs text-gray-400 mt-1">Sekarang: <b className="text-gray-600">{ubahShift.Keterangan}</b></p>
+                </div>
+                <div className="p-5 space-y-2">
+                  {[['SHIFT 1', 'Shift 1', '08.00 - 16.00'], ['SHIFT 2', 'Shift 2', '15.00 - 22.00'], ['SHIFT 1, SHIFT 2', 'Shift 1 & 2', 'kerja penuh']].map(([v, t, k]) => (
+                    <button key={v} disabled={simpanShift} onClick={() => handleUbahShift(v)} className={`w-full border font-bold py-3 rounded-xl text-left px-4 transition-colors ${ubahShift.Keterangan === v ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-slate-50 hover:bg-indigo-50 text-gray-700'}`}>
+                      <span className="block">{t}</span><span className="text-xs text-gray-400 font-normal">{k}</span>
+                    </button>
+                  ))}
+                  {ubahShift.Koreksi === 'owner' && <button disabled={simpanShift} onClick={() => handleUbahShift('OTOMATIS')} className="w-full text-amber-700 font-bold py-2 text-sm">Kembalikan ke pilihan saat absen</button>}
+                  <button onClick={() => setUbahShift(null)} className="w-full text-gray-500 font-bold py-2 text-sm">{simpanShift ? <i className="fa-solid fa-spinner fa-spin"></i> : 'Batal'}</button>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* MODAL KELOLA TARIF GAJI: daftar Default + tiap pegawai, klik untuk edit satu-satu */}
           {rateManagerOpen && (
@@ -11366,7 +11429,7 @@
                         <th className="p-4 font-semibold text-gray-600">Status Masuk</th>
                         <th className="p-4 font-semibold text-gray-600">Jam Pulang</th>
                         <th className="p-4 font-semibold text-gray-600">Status Pulang</th>
-                        <th className="p-4 font-semibold text-gray-600 text-center w-16">Aksi</th>
+                        <th className="p-4 font-semibold text-gray-600 text-center w-24">Aksi</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -11381,6 +11444,7 @@
                             <td className="p-4 font-bold text-gray-800">{getName(r.Username)}<div><OutletTag username={r.Username} /></div></td>
                             <td className="p-4">
                               <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-indigo-100 text-indigo-700">{r.Keterangan}</span>
+                              {r.Koreksi && <div className="text-[10px] mt-1 font-semibold" style={{ color: r.Koreksi === 'owner' ? '#b45309' : '#64748b' }} title={r.Koreksi === 'owner' ? 'Diubah Owner' : 'Pilihan Shift 1 dengan jam masuk 13.00 ke atas dihitung Shift 2'}>{r.Koreksi === 'owner' ? 'Diubah Owner' : 'Dikoreksi otomatis'}</div>}
                             </td>
                             <td className="p-4 text-gray-600 font-semibold">{r.JamMasuk}</td>
                             <td className={`p-4 ${statusClass(r.StatusMasuk)}`}>{r.StatusMasuk}</td>
@@ -11388,7 +11452,10 @@
                             <td className={`p-4 ${statusClass(r.StatusPulang)}`}>{r.StatusPulang}</td>
                             <td className="p-4 text-center">
                               {!readOnly && (
-                                <button onClick={() => handleDeleteShiftDay(r)} className="text-red-500 hover:text-red-700 bg-red-50 w-8 h-8 rounded-lg transition-colors" title="Hapus catatan hari ini"><i className="fa-solid fa-trash-can"></i></button>
+                                <div className="flex items-center justify-center gap-1.5">
+                                  <button onClick={() => setUbahShift(r)} className="text-indigo-600 hover:text-indigo-800 bg-indigo-50 w-8 h-8 rounded-lg transition-colors" title="Ubah shift hari ini"><i className="fa-solid fa-pen-to-square"></i></button>
+                                  <button onClick={() => handleDeleteShiftDay(r)} className="text-red-500 hover:text-red-700 bg-red-50 w-8 h-8 rounded-lg transition-colors" title="Hapus catatan hari ini"><i className="fa-solid fa-trash-can"></i></button>
+                                </div>
                               )}
                             </td>
                           </tr>
