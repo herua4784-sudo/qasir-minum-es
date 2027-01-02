@@ -8635,7 +8635,7 @@
                     onChange={handleIngredientChange}
                     placeholder="Ketik untuk cari bahan baku..."
                     getValue={ing => ing.ID}
-                    getLabel={ing => `${ing.Name} (Stok saat ini: ${ing.Stock} ${ing.Unit})`}
+                    getLabel={ing => `${ing.Name} (Stok saat ini: ${Number(ing.Stock || 0).toLocaleString('id-ID', { maximumFractionDigits: 2 })} ${ing.Unit})`}
                   />
                 </div>
 
