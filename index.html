@@ -4088,7 +4088,7 @@
                          <label className="block text-xs font-semibold text-gray-600 mb-1">Harga Jual</label>
                          <div className="relative">
                            <span className="absolute left-3 top-2.5 text-gray-500 text-sm">Rp</span>
-                           <input type="number" required value={formData.Price} onChange={e => setFormData({...formData, Price: e.target.value})} className="w-full pl-8 pr-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none text-sm" placeholder="0" />
+                           <DecimalInput value={formData.Price} onChange={v => setFormData(f => ({...f, Price: v}))} className="w-full pl-8 pr-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none text-sm" placeholder="0" />
                          </div>
                        </div>
                        <div>
@@ -4108,7 +4108,7 @@
                          <label className="block text-xs font-semibold text-gray-600 mb-1">Harga Jual</label>
                          <div className="relative">
                            <span className="absolute left-3 top-2.5 text-gray-500 text-sm">Rp</span>
-                           <input type="number" value={formData.Harga_Jumbo || ''} onChange={e => setFormData({...formData, Harga_Jumbo: e.target.value})} className="w-full pl-8 pr-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none text-sm" placeholder="Kosongkan jika tak ada" />
+                           <DecimalInput value={formData.Harga_Jumbo || ''} onChange={v => setFormData(f => ({...f, Harga_Jumbo: v}))} className="w-full pl-8 pr-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none text-sm" placeholder="Kosongkan jika tak ada" />
                          </div>
                        </div>
                        <div>
@@ -8657,7 +8657,8 @@
                   <label className="block text-sm font-semibold text-gray-700 mb-1">
                     Jumlah {hasConversion && unitType === 'purchase' ? `(${selectedIngredient.Purchase_Unit})` : selectedIngredient ? `(${selectedIngredient.Unit})` : ''}
                   </label>
-                  <input type="number" step="any" value={qty} onChange={e => setQty(e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm" placeholder="0" />
+                  <DecimalInput value={qty} onChange={v => setQty(v)} className="w-full px-3 py-2 border rounded-lg text-sm" placeholder="0" />
+                  <p className="text-[11px] text-gray-400 mt-1">Titik ribuan diisi otomatis. Untuk angka desimal pakai koma, misal 2,5.</p>
                   {previewConverted !== null && (
                     <p className="text-xs text-amber-700 font-semibold mt-1.5">
                       <i className="fa-solid fa-arrow-right-arrow-left mr-1"></i>
@@ -11264,19 +11265,19 @@
                       {editingRateUsername !== 'DEFAULT' && <div className="mb-1"><OutletTag username={editingRateUsername} /></div>}
                       <div>
                         <label className="block text-sm font-semibold text-gray-700 mb-1">Tarif Shift 1 (Rp)</label>
-                        <input type="number" value={rateForm.Shift_1_Rate} onChange={e => setRateForm({...rateForm, Shift_1_Rate: e.target.value})} className="w-full px-3 py-2 border rounded-lg text-sm" />
+                        <DecimalInput value={rateForm.Shift_1_Rate} onChange={v => setRateForm(f => ({...f, Shift_1_Rate: v}))} className="w-full px-3 py-2 border rounded-lg text-sm" />
                       </div>
                       <div>
                         <label className="block text-sm font-semibold text-gray-700 mb-1">Tarif Shift 2 (Rp)</label>
-                        <input type="number" value={rateForm.Shift_2_Rate} onChange={e => setRateForm({...rateForm, Shift_2_Rate: e.target.value})} className="w-full px-3 py-2 border rounded-lg text-sm" />
+                        <DecimalInput value={rateForm.Shift_2_Rate} onChange={v => setRateForm(f => ({...f, Shift_2_Rate: v}))} className="w-full px-3 py-2 border rounded-lg text-sm" />
                       </div>
                       <div>
                         <label className="block text-sm font-semibold text-gray-700 mb-1">Tarif Shift 1 & 2 / Gabungan (Rp)</label>
-                        <input type="number" value={rateForm.Double_Shift_Rate} onChange={e => setRateForm({...rateForm, Double_Shift_Rate: e.target.value})} className="w-full px-3 py-2 border rounded-lg text-sm" />
+                        <DecimalInput value={rateForm.Double_Shift_Rate} onChange={v => setRateForm(f => ({...f, Double_Shift_Rate: v}))} className="w-full px-3 py-2 border rounded-lg text-sm" />
                       </div>
                       <div>
                         <label className="block text-sm font-semibold text-gray-700 mb-1">Tarif Uang Makan (Rp)</label>
-                        <input type="number" value={rateForm.Uang_Makan_Rate} onChange={e => setRateForm({...rateForm, Uang_Makan_Rate: e.target.value})} className="w-full px-3 py-2 border rounded-lg text-sm" />
+                        <DecimalInput value={rateForm.Uang_Makan_Rate} onChange={v => setRateForm(f => ({...f, Uang_Makan_Rate: v}))} className="w-full px-3 py-2 border rounded-lg text-sm" />
                       </div>
                       <div className="flex gap-2 pt-2">
                         <button onClick={() => setEditingRateUsername(null)} className="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold py-3 rounded-xl transition-colors">Batal</button>
@@ -12490,7 +12491,7 @@
                   </div>
                   <div>
                     <label className="block text-sm font-semibold text-gray-700 mb-1">Jumlah (Rp)</label>
-                    <input type="number" value={expenseAmount} onChange={e => setExpenseAmount(e.target.value)} placeholder="0" className="w-full px-3 py-2 border rounded-lg text-sm" />
+                    <DecimalInput value={expenseAmount} onChange={v => setExpenseAmount(v)} placeholder="0" className="w-full px-3 py-2 border rounded-lg text-sm" />
                   </div>
                   <button onClick={handleSaveExpense} disabled={savingExpense} className="w-full bg-indigo-600 hover:bg-indigo-700 disabled:bg-gray-300 text-white font-bold py-3 rounded-xl mt-2 transition-colors">
                     {savingExpense ? <i className="fa-solid fa-spinner fa-spin"></i> : 'Simpan'}
@@ -13353,58 +13354,73 @@
     // dikirim lewat onChange SELALU angka JS standar (desimal titik), jadi aman
     // langsung dipakai untuk perhitungan atau disimpan ke backend — pemformatan
     // ala Indonesia ini murni untuk TAMPILAN, tidak memengaruhi cara data disimpan.
-    function DecimalInput({ value, onChange, placeholder, className, disabled, autoFocus, maxDecimals }) {
+    // Input angka cara Indonesia: titik = pemisah ribuan (diisi otomatis saat mengetik), koma = desimal.
+    // Mengetik titik tidak dianggap desimal, jadi "11.111" tetap sebelas ribu seratus sebelas.
+    function DecimalInput({ value, onChange, placeholder, className, disabled, autoFocus, maxDecimals, style }) {
       const [displayValue, setDisplayValue] = useState('');
       const [isFocused, setIsFocused] = useState(false);
+      const ref = useRef(null);
+      const diubah = useRef(false);
 
+      const kelompok = (intp) => intp.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
       const formatForDisplay = (num) => {
         if (num === '' || num === null || num === undefined) return '';
         let n = Number(num);
         if (isNaN(n)) return '';
         // maxDecimals: hanya TAMPILAN dipendekkan (mis. 28,864754… → 28,86); nilai tersimpan tetap utuh.
         if (maxDecimals !== undefined) n = Math.round(n * Math.pow(10, maxDecimals)) / Math.pow(10, maxDecimals);
-        const parts = n.toString().split('.');
-        const intPart = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-        return parts.length > 1 ? `${intPart},${parts[1]}` : intPart;
+        const parts = String(n).split('.');
+        return parts.length > 1 ? kelompok(parts[0]) + ',' + parts[1] : kelompok(parts[0]);
+      };
+      // rapikan teks yang sedang diketik: buang titik lama, beri titik ribuan baru, satu koma desimal saja
+      const formatKetik = (raw) => {
+        const t = raw.replace(/\./g, '');
+        const i = t.indexOf(',');
+        let intp = (i >= 0 ? t.slice(0, i) : t).replace(/^0+(?=\d)/, '');
+        const dec = i >= 0 ? t.slice(i + 1).replace(/,/g, '') : null;
+        if (intp === '' && dec !== null) intp = '0';
+        return dec === null ? kelompok(intp) : kelompok(intp) + ',' + dec;
+      };
+      const parseToNumber = (str) => {
+        const n = parseFloat(String(str).replace(/\./g, '').replace(',', '.'));
+        return isNaN(n) ? '' : n;
       };
 
       useEffect(() => {
         if (!isFocused) setDisplayValue(formatForDisplay(value));
       }, [value, isFocused]);
 
-      const parseToNumber = (str) => {
-        const cleaned = str.replace(/\./g, '').replace(',', '.');
-        const n = parseFloat(cleaned);
-        return isNaN(n) ? '' : n;
-      };
-
       const handleChange = (e) => {
         const raw = e.target.value;
         if (!/^[0-9.,]*$/.test(raw)) return; // cuma izinkan angka, koma, titik
-        setDisplayValue(raw);
+        // posisi kursor dihitung dari banyaknya angka/koma di kirinya, supaya tidak melompat setelah titik ditambahkan
+        const pos = e.target.selectionStart || 0;
+        const kiri = raw.slice(0, pos).replace(/\./g, '').length;
+        const baru = formatKetik(raw);
+        diubah.current = true;
+        setDisplayValue(baru);
+        onChange(parseToNumber(baru));
+        requestAnimationFrame(() => {
+          const el = ref.current; if (!el || document.activeElement !== el) return;
+          let hitung = 0, p = 0;
+          while (p < baru.length && hitung < kiri) { if (baru[p] !== '.') hitung++; p++; }
+          try { el.setSelectionRange(p, p); } catch (err) {}
+        });
       };
 
-      const handleFocus = () => {
-        setIsFocused(true);
-        // Saat fokus, tampilkan versi mentah (tanpa pemisah ribuan) biar gampang diedit.
-        if (value !== '' && value !== null && value !== undefined) {
-          let n = Number(value);
-          if (maxDecimals !== undefined) n = Math.round(n * Math.pow(10, maxDecimals)) / Math.pow(10, maxDecimals);
-          if (!isNaN(n)) setDisplayValue(n.toString().replace('.', ','));
-        }
-      };
-
+      const handleFocus = () => { setIsFocused(true); diubah.current = false; };
       const handleBlur = () => {
         setIsFocused(false);
+        // Kalau isinya tidak diubah, JANGAN timpa nilai asli (yang desimalnya panjang) dengan versi tampilan yang dipendekkan.
+        if (!diubah.current) { setDisplayValue(formatForDisplay(value)); return; }
         const num = parseToNumber(displayValue);
-        // Kalau pengguna tidak mengubah isinya, JANGAN timpa nilai asli (yang desimalnya panjang) dengan versi pendek.
-        const untouched = maxDecimals !== undefined && value !== '' && value !== null && value !== undefined && displayValue === (Math.round(Number(value) * Math.pow(10, maxDecimals)) / Math.pow(10, maxDecimals)).toString().replace('.', ',');
-        if (!untouched) onChange(num);
-        setDisplayValue(formatForDisplay(untouched ? value : num));
+        onChange(num);
+        setDisplayValue(formatForDisplay(num));
       };
 
       return (
         <input
+          ref={ref}
           type="text"
           inputMode="decimal"
           value={displayValue}
@@ -13415,6 +13431,7 @@
           disabled={disabled}
           autoFocus={autoFocus}
           className={className}
+          style={style}
         />
       );
     }
@@ -14120,10 +14137,9 @@
                         <span className="font-bold text-gray-800 text-sm">Tambah Diskon Manual</span>
                       </label>
                       {orderModal.discountMode === 'manual' && (
-                        <input
-                          type="number"
+                        <DecimalInput
                           value={orderModal.discountAmount}
-                          onChange={e => setOrderModal(prev => ({ ...prev, discountAmount: e.target.value }))}
+                          onChange={v => setOrderModal(prev => ({ ...prev, discountAmount: v }))}
                           placeholder="Nominal diskon (Rp)"
                           className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none ml-8"
                           style={{ width: 'calc(100% - 2rem)' }}
@@ -14167,7 +14183,7 @@
                   <div className="space-y-3">
                     <div>
                       <label className="block text-xs font-bold text-gray-600 mb-1">Uang Diterima</label>
-                      <input type="number" value={cashReceived} onChange={e => setCashReceived(e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none" placeholder="0" />
+                      <DecimalInput value={cashReceived} onChange={v => setCashReceived(v)} className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none" placeholder="0" />
                     </div>
 
                     <div className="flex flex-wrap gap-2">
